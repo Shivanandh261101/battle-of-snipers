@@ -314,10 +314,13 @@
         </div>
 
         <div
-          v-for="teamKey in ['team1', 'team2']"
-          :key="teamKey"
-          class="playoff-team-row"
-        >
+  v-for="teamKey in ['team1', 'team2']"
+  :key="teamKey"
+  class="playoff-team-row"
+  :class="{
+    'playoff-team-winner': match.winner === match[teamKey]
+  }"
+>
           <span class="playoff-team-name">
             {{ match.team1 === 'TBD' || !season7Playoffs.unlocked
               ? 'TBD'
@@ -350,17 +353,24 @@
       >
         <div class="playoff-card-heading">
           <span>{{ match.match }}</span>
-          <span class="playoff-format">BO1</span>
+          <span class="playoff-format">BO3</span>
         </div>
 
-        <div class="playoff-team-row">
-          <span>{{ match.team1 }}</span>
-          <strong>0</strong>
-        </div>
-        <div class="playoff-team-row">
-          <span>{{ match.team2 }}</span>
-          <strong>0</strong>
-        </div>
+        <div
+  class="playoff-team-row"
+  :class="{ 'playoff-team-winner': match.winner === match.team1 }"
+>
+  <span>{{ match.team1 }}</span>
+  <strong>{{ match.score1 }}</strong>
+</div>
+
+<div
+  class="playoff-team-row"
+  :class="{ 'playoff-team-winner': match.winner === match.team2 }"
+>
+  <span>{{ match.team2 }}</span>
+  <strong>{{ match.score2 }}</strong>
+</div>
 
         <div class="playoff-route-note">
           <span class="route-winner">
@@ -384,17 +394,23 @@
       >
         <div class="playoff-card-heading">
           <span>{{ match.match }}</span>
-          <span class="playoff-format">BO1</span>
+          <span class="playoff-format">BO5</span>
         </div>
 
-        <div class="playoff-team-row">
-          <span>{{ match.team1 }}</span>
-          <strong>0</strong>
-        </div>
-        <div class="playoff-team-row">
-          <span>{{ match.team2 }}</span>
-          <strong>0</strong>
-        </div>
+        
+<div
+  v-for="teamKey in ['team1', 'team2']"
+  :key="teamKey"
+  class="playoff-team-row"
+  :class="{
+    'playoff-team-winner': match.winner === match[teamKey]
+  }"
+>
+  <span>{{ match[teamKey] || 'TBD' }}</span>
+  <strong>
+    {{ match[teamKey === 'team1' ? 'score1' : 'score2'] ?? 0 }}
+  </strong>
+</div>
 
         <div class="playoff-route-note">
           <span class="route-winner">
@@ -415,7 +431,7 @@
 
   <div class="playoff-card-heading grand-final-heading">
     <span>Grand Final</span>
-    <span class="playoff-format">BO1</span>
+    <span class="playoff-format">BO7</span>
   </div>
 
   <div

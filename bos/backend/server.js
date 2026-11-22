@@ -1712,151 +1712,316 @@ for (const group of ["A", "B"]) {
   }
 });
 
+// SEASON 7 PLAYOFF HELPERS
+
+const PLAYOFF_BEST_OF = {
+  eliminators: 1,
+  semiFinals: 3,
+  finals: 5,
+  grandFinal: 7
+};
+
+function getPlayoffMatch(results, stage, match, team1, team2) {
+  const games = results
+    .filter(r => r.stage === stage && r.match === match)
+    .sort((a, b) => a.gameNumber - b.gameNumber);
+
+  const team1Id = team1?._id?.toString() || null;
+  const team2Id = team2?._id?.toString() || null;
+
+  const team1Wins = games.filter(
+    r => r.winnerId.toString() === team1Id
+  ).length;
+
+  const team2Wins = games.filter(
+    r => r.winnerId.toString() === team2Id
+  ).length;
+
+  const requiredWins = Math.ceil(
+    PLAYOFF_BEST_OF[stage] / 2
+  );
+
+  let winner = null;
+  let winnerId = null;
+
+  if (team1Wins >= requiredWins) {
+    winner = team1.teamName;
+    winnerId = team1Id;
+  } else if (team2Wins >= requiredWins) {
+    winner = team2.teamName;
+    winnerId = team2Id;
+  }
+
+  return {
+    match,
+    team1: team1?.teamName || `${match} Team 1`,
+    team2: team2?.teamName || `${match} Team 2`,
+    team1Id,
+    team2Id,
+    score1: team1Wins,
+    score2: team2Wins,
+    winner,
+    winnerId,
+    games
+  };
+}
+
+async function buildSeason7Playoffs() {
+  const registrations = await Registration.find({
+    group: { $in: ["A", "B"] }
+  })
+    .select("_id teamName teamLogo group")
+    .lean();
+
+  const results = await MatchResults.find({
+    group: { $in: ["A", "B"] }
+  }).lean();
+
+  const settings = await TournamentSettings.findOne().lean();
+
+  const season = await Season.findOne({
+    seasonNumber: 7
+  }).lean();
+
+  const savedResults = season?.playoffs?.results || [];
+
+  const groups = { A: [], B: [] };
+
+  for (const group of ["A", "B"]) {
+    const savedGroup = results.find(
+      r => r.group === group
+    );
+
+    const savedTeams = savedGroup?.teams || [];
+
+    groups[group] = registrations
+      .filter(team => team.group === group)
+      .map(team => {
+        const score = savedTeams.find(
+          s =>
+            s.registrationId?.toString() ===
+            team._id.toString()
+        );
+
+        return {
+          _id: team._id,
+          teamName: team.teamName,
+          teamLogo: team.teamLogo,
+          played: (score?.won || 0) + (score?.lost || 0),
+          won: score?.won || 0,
+          lost: score?.lost || 0,
+          roundsPoints: score?.roundsPoints || 0,
+          totalPoints: score?.totalPoints || 0
+        };
+      })
+      .sort((a, b) =>
+        b.totalPoints - a.totalPoints ||
+        b.roundsPoints - a.roundsPoints ||
+        a.teamName.localeCompare(b.teamName)
+      );
+  }
+
+  const requiredA = settings?.groupAMatches;
+  const requiredB = settings?.groupBMatches;
+
+  const unlocked =
+    groups.A.length === 13 &&
+    groups.B.length === 13 &&
+    Number.isInteger(requiredA) &&
+    Number.isInteger(requiredB) &&
+    groups.A.every(t => t.played === requiredA) &&
+    groups.B.every(t => t.played === requiredB);
+
+  if (!unlocked) {
+    return {
+      unlocked: false,
+      groups,
+      savedResults,
+      requiredMatches: {
+        groupA: requiredA,
+        groupB: requiredB
+      }
+    };
+  }
+
+  const getWinner = (stage, match, team1, team2) => {
+    if (!team1 || !team2) return null;
+
+    return getPlayoffMatch(
+      savedResults,
+      stage,
+      match,
+      team1,
+      team2
+    );
+  };
+
+  // ELIMINATORS: Group A rank 1-8 vs Group B rank 8-1
+  const eliminators = Array.from(
+    { length: 8 },
+    (_, i) =>
+      getWinner(
+        "eliminators",
+        `E${i + 1}`,
+        groups.A[i],
+        groups.B[7 - i]
+      )
+  );
+
+  // SEMI FINALS
+  const semiPairs = [
+    [0, 4],
+    [1, 5],
+    [2, 6],
+    [3, 7]
+  ];
+
+  const semiFinals = semiPairs.map((pair, i) => {
+    const e1 = eliminators[pair[0]];
+    const e2 = eliminators[pair[1]];
+
+    const team1 = e1?.winnerId
+      ? registrations.find(
+          t => t._id.toString() === e1.winnerId
+        )
+      : null;
+
+    const team2 = e2?.winnerId
+      ? registrations.find(
+          t => t._id.toString() === e2.winnerId
+        )
+      : null;
+
+    return getWinner(
+      "semiFinals",
+      `SF${i + 1}`,
+      team1,
+      team2
+    ) || {
+      match: `SF${i + 1}`,
+      team1: team1?.teamName || `E${pair[0] + 1} Winner`,
+      team2: team2?.teamName || `E${pair[1] + 1} Winner`,
+      team1Id: team1?._id?.toString() || null,
+      team2Id: team2?._id?.toString() || null,
+      score1: 0,
+      score2: 0,
+      winner: null,
+      winnerId: null,
+      games: []
+    };
+  });
+
+  // FINALS
+  const finalPairs = [
+    [0, 3],
+    [1, 2]
+  ];
+
+  const finals = finalPairs.map((pair, i) => {
+    const sf1 = semiFinals[pair[0]];
+    const sf2 = semiFinals[pair[1]];
+
+    const team1 = sf1?.winnerId
+      ? registrations.find(
+          t => t._id.toString() === sf1.winnerId
+        )
+      : null;
+
+    const team2 = sf2?.winnerId
+      ? registrations.find(
+          t => t._id.toString() === sf2.winnerId
+        )
+      : null;
+
+    return getWinner(
+      "finals",
+      `Final ${i + 1}`,
+      team1,
+      team2
+    ) || {
+      match: `Final ${i + 1}`,
+      team1: team1?.teamName || `SF${pair[0] + 1} Winner`,
+      team2: team2?.teamName || `SF${pair[1] + 1} Winner`,
+      team1Id: team1?._id?.toString() || null,
+      team2Id: team2?._id?.toString() || null,
+      score1: 0,
+      score2: 0,
+      winner: null,
+      winnerId: null,
+      games: []
+    };
+  });
+
+  // GRAND FINAL
+  const final1Winner = finals[0]?.winnerId
+    ? registrations.find(
+        t => t._id.toString() === finals[0].winnerId
+      )
+    : null;
+
+  const final2Winner = finals[1]?.winnerId
+    ? registrations.find(
+        t => t._id.toString() === finals[1].winnerId
+      )
+    : null;
+
+  const grandFinal =
+    getWinner(
+      "grandFinal",
+      "Grand Final",
+      final1Winner,
+      final2Winner
+    ) || {
+      match: "Grand Final",
+      team1: final1Winner?.teamName || "Final 1 Winner",
+      team2: final2Winner?.teamName || "Final 2 Winner",
+      team1Id: final1Winner?._id?.toString() || null,
+      team2Id: final2Winner?._id?.toString() || null,
+      score1: 0,
+      score2: 0,
+      winner: null,
+      winnerId: null,
+      games: []
+    };
+
+  return {
+    unlocked: true,
+    groups,
+    eliminators,
+    semiFinals,
+    finals,
+    grandFinal
+  };
+}
+
+
+// PUBLIC: GET SEASON 7 PLAYOFF BRACKET
 
 app.get("/api/season7/playoffs", async (req, res) => {
   try {
     res.set("Cache-Control", "no-store");
 
-    const registrations = await Registration.find({
-      group: { $in: ["A", "B"] }
-    })
-      .select("_id teamName teamLogo group")
-      .lean();
+    const bracket = await buildSeason7Playoffs();
 
-    const results = await MatchResults.find({
-      group: { $in: ["A", "B"] }
-    }).lean();
-
-    const settings = await TournamentSettings.findOne().lean();
-
-    const groups = { A: [], B: [] };
-
-    for (const group of ["A", "B"]) {
-      const savedResult = results.find(
-        result => result.group === group
-      );
-
-      const savedTeams = savedResult?.teams || [];
-
-      groups[group] = registrations
-        .filter(team => team.group === group)
-        .map(team => {
-          const score = savedTeams.find(
-            saved =>
-              saved.registrationId?.toString() ===
-              team._id.toString()
-          );
-
-          return {
-            _id: team._id,
-            teamName: team.teamName,
-            teamLogo: team.teamLogo,
-            played: (score?.won || 0) + (score?.lost || 0),
-            won: score?.won || 0,
-            lost: score?.lost || 0,
-            roundsPoints: score?.roundsPoints || 0,
-            totalPoints: score?.totalPoints || 0
-          };
-        })
-        .sort((a, b) =>
-          b.totalPoints - a.totalPoints ||
-          b.roundsPoints - a.roundsPoints ||
-          a.teamName.localeCompare(b.teamName)
-        );
-    }
-
-    const requiredA = settings?.groupAMatches;
-    const requiredB = settings?.groupBMatches;
-
-    const unlocked =
-      groups.A.length === 13 &&
-      groups.B.length === 13 &&
-      Number.isInteger(requiredA) &&
-      Number.isInteger(requiredB) &&
-      groups.A.every(team => team.played === requiredA) &&
-      groups.B.every(team => team.played === requiredB);
-
-    if (!unlocked) {
+    if (!bracket.unlocked) {
       return res.json({
         unlocked: false,
         message: "All teams must complete their league matches.",
-        requiredMatches: {
-          groupA: requiredA,
-          groupB: requiredB
-        },
-        eliminators: Array.from(
-          { length: 8 },
-          (_, i) => ({
-            match: `E${i + 1}`,
-            team1: "TBD",
-            team2: "TBD",
-            score1: null,
-            score2: null,
-            winner: null
-          })
-        ),
-        semiFinals: Array.from(
-          { length: 4 },
-          (_, i) => ({
-            match: `SF${i + 1}`,
-            team1: "TBD",
-            team2: "TBD",
-            winner: null
-          })
-        ),
-        finals: [
-          {
-            match: "Final 1",
-            team1: "TBD",
-            team2: "TBD",
-            winner: null
-          },
-          {
-            match: "Final 2",
-            team1: "TBD",
-            team2: "TBD",
-            winner: null
-          }
-        ],
-        grandFinal: {
-          team1: "TBD",
-          team2: "TBD",
-          winner: null
-        }
+        requiredMatches: bracket.requiredMatches,
+        eliminators: [],
+        semiFinals: [],
+        finals: [],
+        grandFinal: null
       });
     }
-
-    const eliminators = Array.from(
-      { length: 8 },
-      (_, i) => ({
-        match: `E${i + 1}`,
-        team1: groups.A[i].teamName,
-        team2: groups.B[7 - i].teamName,
-        score1: null,
-        score2: null,
-        winner: null
-      })
-    );
 
     return res.json({
       unlocked: true,
       message: "Playoffs unlocked.",
-      eliminators,
-      semiFinals: [
-        { match: "SF1", team1: "E1 Winner", team2: "E5 Winner", winner: null },
-        { match: "SF2", team1: "E2 Winner", team2: "E6 Winner", winner: null },
-        { match: "SF3", team1: "E3 Winner", team2: "E7 Winner", winner: null },
-        { match: "SF4", team1: "E4 Winner", team2: "E8 Winner", winner: null }
-      ],
-      finals: [
-        { match: "Final 1", team1: "SF1 Winner", team2: "SF4 Winner", winner: null },
-        { match: "Final 2", team1: "SF2 Winner", team2: "SF3 Winner", winner: null }
-      ],
-      grandFinal: {
-        team1: "Final 1 Winner",
-        team2: "Final 2 Winner",
-        winner: null
-      }
+      eliminators: bracket.eliminators,
+      semiFinals: bracket.semiFinals,
+      finals: bracket.finals,
+      grandFinal: bracket.grandFinal
     });
 
   } catch (error) {
@@ -1867,6 +2032,219 @@ app.get("/api/season7/playoffs", async (req, res) => {
     });
   }
 });
+
+
+// ADMIN: SAVE SEASON 7 PLAYOFF GAME RESULT
+
+app.post(
+  "/api/admin/season7/playoffs/result",
+  verifyAdmin,
+  async (req, res) => {
+    try {
+      const {
+        stage,
+        match,
+        gameNumber,
+        winnerId,
+        loserId,
+        loserRounds
+      } = req.body || {};
+
+      const validMatches = {
+        eliminators: ["E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"],
+        semiFinals: ["SF1", "SF2", "SF3", "SF4"],
+        finals: ["Final 1", "Final 2"],
+        grandFinal: ["Grand Final"]
+      };
+
+      if (
+        !validMatches[stage] ||
+        !validMatches[stage].includes(match)
+      ) {
+        return res.status(400).json({
+          message: "Invalid playoff stage or match."
+        });
+      }
+
+      if (
+        !Number.isInteger(gameNumber) ||
+        gameNumber < 1 ||
+        gameNumber > PLAYOFF_BEST_OF[stage]
+      ) {
+        return res.status(400).json({
+          message: "Invalid game number."
+        });
+      }
+
+      if (
+        !mongoose.isValidObjectId(winnerId) ||
+        !mongoose.isValidObjectId(loserId) ||
+        winnerId === loserId
+      ) {
+        return res.status(400).json({
+          message: "Select valid winner and loser."
+        });
+      }
+
+      if (
+        !Number.isInteger(loserRounds) ||
+        loserRounds < 0 ||
+        loserRounds > 7
+      ) {
+        return res.status(400).json({
+          message: "Loser rounds must be between 0 and 7."
+        });
+      }
+
+      const bracket = await buildSeason7Playoffs();
+
+      if (!bracket.unlocked) {
+        return res.status(403).json({
+          message: "Season 7 playoffs are not unlocked yet."
+        });
+      }
+
+      const stageMatches = {
+        eliminators: bracket.eliminators,
+        semiFinals: bracket.semiFinals,
+        finals: bracket.finals,
+        grandFinal: [bracket.grandFinal]
+      };
+
+      const currentMatch = stageMatches[stage].find(
+        item => item.match === match
+      );
+
+      if (
+        !currentMatch ||
+        !currentMatch.team1Id ||
+        !currentMatch.team2Id
+      ) {
+        return res.status(400).json({
+          message: "Both teams for this match are not available yet."
+        });
+      }
+
+      const selectedTeams = [
+        currentMatch.team1Id,
+        currentMatch.team2Id
+      ];
+
+      if (
+        !selectedTeams.includes(winnerId) ||
+        !selectedTeams.includes(loserId)
+      ) {
+        return res.status(400).json({
+          message: "Selected teams do not belong to this playoff match."
+        });
+      }
+
+      const season = await Season.findOneAndUpdate(
+        { seasonNumber: 7 },
+        {
+          $setOnInsert: {
+            seasonNumber: 7,
+            title: "Season 7",
+            status: "Live",
+            standings: [],
+            matches: [],
+            playoffs: { results: [] }
+          }
+        },
+        {
+          new: true,
+          upsert: true,
+          setDefaultsOnInsert: true
+        }
+      );
+
+      if (!season.playoffs) {
+        season.playoffs = { results: [] };
+      }
+
+      const playoffResults = season.playoffs.results || [];
+
+      const existingGames = playoffResults
+        .filter(r => r.stage === stage && r.match === match)
+        .sort((a, b) => a.gameNumber - b.gameNumber);
+
+      const requiredWins = Math.ceil(
+        PLAYOFF_BEST_OF[stage] / 2
+      );
+
+      const team1Wins = existingGames.filter(
+        r => r.winnerId.toString() === currentMatch.team1Id
+      ).length;
+
+      const team2Wins = existingGames.filter(
+        r => r.winnerId.toString() === currentMatch.team2Id
+      ).length;
+
+      if (
+        team1Wins >= requiredWins ||
+        team2Wins >= requiredWins
+      ) {
+        return res.status(409).json({
+          message: "This playoff series is already completed."
+        });
+      }
+
+      if (gameNumber !== existingGames.length + 1) {
+        return res.status(400).json({
+          message: `Enter Game ${existingGames.length + 1} next.`
+        });
+      }
+
+      const registrations = await Registration.find({
+        _id: { $in: [winnerId, loserId] }
+      }).select("_id teamName");
+
+      if (registrations.length !== 2) {
+        return res.status(400).json({
+          message: "Playoff teams not found."
+        });
+      }
+
+      const winner = registrations.find(
+        t => t._id.toString() === winnerId
+      );
+
+      const loser = registrations.find(
+        t => t._id.toString() === loserId
+      );
+
+      playoffResults.push({
+        stage,
+        match,
+        gameNumber,
+        winnerId,
+        loserId,
+        winner: winner.teamName,
+        loser: loser.teamName,
+        winnerRounds: 8,
+        loserRounds,
+        createdAt: new Date()
+      });
+
+      season.playoffs.results = playoffResults;
+      season.markModified("playoffs");
+
+      await season.save();
+
+      return res.json({
+        success: true,
+        message: "Playoff result saved successfully."
+      });
+
+    } catch (error) {
+      console.error("Playoff result error:", error);
+
+      return res.status(500).json({
+        message: "Could not save playoff result."
+      });
+    }
+  }
+);
 
 app.post("/api/admin/standings/:group/undo", verifyAdmin, async (req, res) => {
   try {

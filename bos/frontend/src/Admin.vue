@@ -341,6 +341,75 @@
   </p>
 </section>
 
+
+<section v-if="!registrationOpen && tournamentStarted && playoffBracket.unlocked" class="table-card match-entry-card">
+  <div class="table-heading">
+    <div>
+      <h2>Season 7 Playoff Result</h2>
+      <p>Enter one game result at a time.</p>
+    </div>
+    <button type="button" class="secondary-btn" @click="loadAdminPlayoffs">
+      REFRESH BRACKET
+    </button>
+  </div>
+
+  <p v-if="playoffError" class="error-message">{{ playoffError }}</p>
+  <p v-if="playoffMessage" class="success-message">{{ playoffMessage }}</p>
+
+  <form class="match-form" @submit.prevent="savePlayoffResult">
+    <label>Stage</label>
+    <select v-model="playoffStage" @change="resetPlayoffSelection">
+      <option value="eliminators">Eliminators (BO1)</option>
+      <option value="semiFinals">Semi Finals (BO3)</option>
+      <option value="finals">Finals (BO5)</option>
+      <option value="grandFinal">Grand Final (BO7)</option>
+    </select>
+
+    <label>Match</label>
+    <select v-model="playoffMatch" @change="resetPlayoffGameSelection">
+      <option value="" disabled>Select Match</option>
+      <option v-for="match in adminPlayoffMatches" :key="match.match" :value="match.match">
+        {{ match.match }} - {{ match.team1 }} vs {{ match.team2 }}
+      </option>
+    </select>
+
+    <p v-if="adminSelectedPlayoffMatch" class="match-help">
+      Game {{ playoffNextGame }} / {{ playoffBestOf }}
+    </p>
+
+    <label>Winner</label>
+    <select v-model="playoffWinnerId">
+      <option value="" disabled>Select Winner</option>
+      <option v-for="team in adminPlayoffTeams" :key="team._id" :value="String(team._id)">
+        {{ team.teamName }}
+      </option>
+    </select>
+
+    <label>Loser</label>
+    <select v-model="playoffLoserId">
+      <option value="" disabled>Select Loser</option>
+      <option
+        v-for="team in adminPlayoffTeams"
+        :key="team._id"
+        :value="String(team._id)"
+        :disabled="String(team._id) === playoffWinnerId"
+      >
+        {{ team.teamName }}
+      </option>
+    </select>
+
+    <label>Loser's Rounds</label>
+    <select v-model.number="playoffLoserRounds">
+      <option :value="null" disabled>Select Rounds</option>
+      <option v-for="n in 8" :key="n" :value="n - 1">{{ n - 1 }}</option>
+    </select>
+
+    <button class="primary-btn" type="submit" :disabled="playoffSaving || !playoffCanSubmit">
+      {{ playoffSaving ? "SAVING..." : "SAVE PLAYOFF RESULT" }}
+    </button>
+  </form>
+</section>
+
 <section v-if="!registrationOpen && tournamentStarted" class="table-card match-entry-card tie-breaker-card">
   <div class="table-heading">
     <div>
@@ -673,6 +742,22 @@ export default {
       tieSaving: false,
       tieError: "",
       tieMessage: "",
+      playoffBracket: {
+        unlocked: false,
+        eliminators: [],
+        semiFinals: [],
+        finals: [],
+        grandFinal: null
+      },
+      playoffLoading: false,
+      playoffSaving: false,
+      playoffError: "",
+      playoffMessage: "",
+      playoffStage: "eliminators",
+      playoffMatch: "",
+      playoffWinnerId: "",
+      playoffLoserId: "",
+      playoffLoserRounds: null,
       scheduleGroup: "A",
       scheduleTeam1: "",
       scheduleTeam2: "",
@@ -750,6 +835,62 @@ export default {
         registration => registration.group === this.matchGroup
       );
     },
+
+
+playoffBestOf() {
+  return {
+    eliminators: 1,
+    semiFinals: 3,
+    finals: 5,
+    grandFinal: 7
+  }[this.playoffStage];
+},
+
+adminPlayoffMatches() {
+  const matches = this.playoffBracket[this.playoffStage];
+
+  if (this.playoffStage === "grandFinal") {
+    return matches ? [matches] : [];
+  }
+
+  return Array.isArray(matches) ? matches : [];
+},
+
+adminSelectedPlayoffMatch() {
+  return this.adminPlayoffMatches.find(
+    item => item.match === this.playoffMatch
+  ) || null;
+},
+
+adminPlayoffTeams() {
+  const match = this.adminSelectedPlayoffMatch;
+  if (!match) return [];
+
+  return [match.team1Id, match.team2Id]
+    .filter(Boolean)
+    .map(id =>
+      this.registrations.find(
+        team => String(team._id) === String(id)
+      )
+    )
+    .filter(Boolean);
+},
+
+playoffNextGame() {
+  return (this.adminSelectedPlayoffMatch?.games?.length || 0) + 1;
+},
+
+playoffCanSubmit() {
+  return !!(
+    this.playoffBracket.unlocked &&
+    this.adminPlayoffTeams.length === 2 &&
+    this.playoffNextGame <= this.playoffBestOf &&
+    this.playoffWinnerId &&
+    this.playoffLoserId &&
+    this.playoffWinnerId !== this.playoffLoserId &&
+    this.playoffLoserRounds !== null
+  );
+},
 
     tieGroupTeams() {
   return this.registrations.filter(
@@ -1297,6 +1438,7 @@ try {
         }
 
         this.registrations = data.registrations || [];
+        await this.loadAdminPlayoffs();
       } catch (error) {
         this.dashboardError =
           error.message || "Unable to load registrations.";
@@ -1637,6 +1779,95 @@ resetMatchSelection() {
   this.matchMessage = "";
 },
 
+
+async loadAdminPlayoffs() {
+  this.playoffLoading = true;
+  this.playoffError = "";
+
+  try {
+    const response = await fetch(
+      "https://battle-of-snipers.onrender.com/api/season7/playoffs",
+      { cache: "no-store" }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Could not load playoffs.");
+    }
+
+    this.playoffBracket = data;
+  } catch (error) {
+    this.playoffError = error.message;
+  } finally {
+    this.playoffLoading = false;
+  }
+},
+
+resetPlayoffSelection() {
+  this.playoffMatch = "";
+  this.resetPlayoffGameSelection();
+},
+
+resetPlayoffGameSelection() {
+  this.playoffWinnerId = "";
+  this.playoffLoserId = "";
+  this.playoffLoserRounds = null;
+  this.playoffError = "";
+  this.playoffMessage = "";
+},
+
+async savePlayoffResult() {
+  if (this.playoffSaving || !this.playoffCanSubmit) return;
+
+  this.playoffSaving = true;
+  this.playoffError = "";
+  this.playoffMessage = "";
+
+  try {
+    const response = await fetch(
+      "https://battle-of-snipers.onrender.com/api/admin/season7/playoffs/result",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + this.token
+        },
+        body: JSON.stringify({
+          stage: this.playoffStage,
+          match: this.playoffMatch,
+          gameNumber: this.playoffNextGame,
+          winnerId: this.playoffWinnerId,
+          loserId: this.playoffLoserId,
+          loserRounds: this.playoffLoserRounds
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        this.logout();
+        this.errorMessage = data.message || "Please log in again.";
+        return;
+      }
+
+      throw new Error(data.message || "Could not save result.");
+    }
+
+    this.playoffMessage = data.message || "Result saved successfully.";
+
+    this.resetPlayoffGameSelection();
+    await this.loadAdminPlayoffs();
+
+  } catch (error) {
+    this.playoffError = error.message;
+  } finally {
+    this.playoffSaving = false;
+  }
+},
+
 async saveMatch() {
   if (this.matchSaving) return;
 
@@ -1695,6 +1926,7 @@ async saveMatch() {
     this.winnerId = "";
     this.loserId = "";
     this.loserRounds = null;
+    await this.loadAdminPlayoffs();
   } catch (error) {
     this.matchError = error.message || "Could not save match.";
   } finally {
@@ -1799,6 +2031,7 @@ async undoLastMatch() {
       throw new Error(data.message || "Could not undo match.");
     }
 
+    await this.loadAdminPlayoffs();
     this.matchMessage = data.message || "Last match undone.";
   } catch (error) {
     this.matchError = error.message || "Could not undo match.";
