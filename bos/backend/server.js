@@ -834,6 +834,91 @@ app.delete("/api/admin/scheduled-matches/:id", verifyAdmin, async (req, res) => 
   }
 });
 
+// ADMIN: Change the teams of a scheduled match.
+// Unlike the regular edit, this is allowed for completed matches too,
+// because the fixture date and time must stay as they were played.
+app.put("/api/admin/scheduled-matches/:id/teams", verifyAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { group, team1Id, team2Id } = req.body || {};
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid match ID." });
+    }
+
+    const scheduledMatch = await ScheduledMatch.findById(id);
+
+    if (!scheduledMatch) {
+      return res.status(404).json({ message: "Scheduled match not found." });
+    }
+
+    const nextGroup = group || scheduledMatch.group;
+
+    if (!["A", "B"].includes(nextGroup)) {
+      return res.status(400).json({ message: "Select a valid group." });
+    }
+
+    if (
+      !mongoose.isValidObjectId(team1Id) ||
+      !mongoose.isValidObjectId(team2Id)
+    ) {
+      return res.status(400).json({ message: "Select two valid teams." });
+    }
+
+    if (team1Id === team2Id) {
+      return res.status(400).json({
+        message: "A team cannot play against itself."
+      });
+    }
+
+    const teams = await Registration.find({
+      _id: { $in: [team1Id, team2Id] },
+      group: nextGroup
+    }).select("_id teamName group");
+
+    if (teams.length !== 2) {
+      return res.status(400).json({
+        message: "Both teams must belong to the selected group."
+      });
+    }
+
+    const team1 = teams.find(team => team._id.toString() === team1Id);
+    const team2 = teams.find(team => team._id.toString() === team2Id);
+
+    const matchLimitError = await validateScheduledMatchLimit({
+      group: nextGroup,
+      team1Id,
+      team2Id,
+      team1Name: team1.teamName,
+      team2Name: team2.teamName,
+      excludeMatchId: scheduledMatch._id
+    });
+
+    if (matchLimitError) {
+      return res.status(400).json({ message: matchLimitError });
+    }
+
+    scheduledMatch.group = nextGroup;
+    scheduledMatch.team1Id = team1._id;
+    scheduledMatch.team1Name = team1.teamName;
+    scheduledMatch.team2Id = team2._id;
+    scheduledMatch.team2Name = team2.teamName;
+
+    await scheduledMatch.save();
+
+    return res.json({
+      message: "Match teams updated successfully.",
+      scheduledMatch
+    });
+  } catch (error) {
+    console.error("Updating match teams failed:", error.message);
+
+    return res.status(500).json({
+      message: "Could not update the match teams."
+    });
+  }
+});
+
 // ADMIN: Update an upcoming scheduled match
 app.put("/api/admin/scheduled-matches/:id", verifyAdmin, async (req, res) => {
   try {
@@ -2246,6 +2331,53 @@ app.post(
   }
 );
 
+// Reverts every point change that a single history entry applied.
+// Returns an error message when the reversal is not safe, otherwise null.
+function revertHistoryEntry(result, entry) {
+  if (entry.type === "tieBreaker") {
+    const team1 = result.teams.find(
+      team => team.registrationId.toString() === entry.team1Id?.toString()
+    );
+    const team2 = result.teams.find(
+      team => team.registrationId.toString() === entry.team2Id?.toString()
+    );
+
+    if (!team1 || !team2 || team1.lost < 1 || team2.lost < 1) {
+      return "Cannot safely undo this tie breaker.";
+    }
+
+    team1.lost -= 1;
+    team1.roundsPoints -= entry.team1RoundPoints || 0;
+    team2.lost -= 1;
+    team2.roundsPoints -= entry.team2RoundPoints || 0;
+
+    // totalPoints remain unchanged.
+    return null;
+  }
+
+  const winner = result.teams.find(
+    team => team.registrationId.toString() === entry.winnerId?.toString()
+  );
+  const loser = result.teams.find(
+    team => team.registrationId.toString() === entry.loserId?.toString()
+  );
+
+  if (!winner || !loser || winner.won < 1 || loser.lost < 1) {
+    return "Cannot safely undo this match.";
+  }
+
+  const roundPoints = entry.winnerRoundPoints || 0;
+
+  winner.won -= 1;
+  winner.roundsPoints -= roundPoints;
+  winner.totalPoints = winner.won * 4;
+  loser.lost -= 1;
+  loser.roundsPoints += roundPoints;
+  loser.totalPoints = loser.won * 4;
+
+  return null;
+}
+
 app.post("/api/admin/standings/:group/undo", verifyAdmin, async (req, res) => {
   try {
     const group = req.params.group;
@@ -2264,41 +2396,12 @@ app.post("/api/admin/standings/:group/undo", verifyAdmin, async (req, res) => {
     }
 
     const lastMatch = result.history[result.history.length - 1];
-    if (lastMatch.type === "tieBreaker") {
-      const team1 = result.teams.find(team => team.registrationId.toString() === lastMatch.team1Id.toString());
-      const team2 = result.teams.find(team => team.registrationId.toString() === lastMatch.team2Id.toString());
-      
-      if (!team1 || !team2 || team1.lost < 1 || team2.lost < 1) {
-        return res.status(409).json({
-          message: "Cannot safely undo this tie breaker."
-        });
-      }
-        
-      team1.lost -= 1;
-      team1.roundsPoints -= lastMatch.team1RoundPoints;
-      team2.lost -= 1;
-      team2.roundsPoints -= lastMatch.team2RoundPoints;
+    const revertError = revertHistoryEntry(result, lastMatch);
 
-      // totalPoints remain unchanged.
-
-    } else {
-      const winner = result.teams.find(team => team.registrationId.toString() === lastMatch.winnerId.toString());
-      const loser = result.teams.find(team => team.registrationId.toString() === lastMatch.loserId.toString());
-      
-      if (!winner || !loser || winner.won < 1 || loser.lost < 1) {
-        return res.status(409).json({
-          message: "Cannot safely undo this match."
-        });
-      }
-
-      const roundPoints = lastMatch.winnerRoundPoints;
-      winner.won -= 1;
-      winner.roundsPoints -= roundPoints;
-      winner.totalPoints = winner.won * 4;
-      loser.lost -= 1;
-      loser.roundsPoints += roundPoints;
-      loser.totalPoints = loser.won * 4;
+    if (revertError) {
+      return res.status(409).json({ message: revertError });
     }
+
     result.history.pop();
     await result.save();
     
@@ -2315,6 +2418,143 @@ app.post("/api/admin/standings/:group/undo", verifyAdmin, async (req, res) => {
     });
   }
 });
+
+// ADMIN: List the latest point entries of a group, newest first.
+app.get("/api/admin/standings/:group/history", verifyAdmin, async (req, res) => {
+  try {
+    const group = req.params.group;
+
+    if (!["A", "B"].includes(group)) {
+      return res.status(400).json({ message: "Group must be A or B." });
+    }
+
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const limit =
+      Number.isInteger(requestedLimit) && requestedLimit > 0
+        ? Math.min(requestedLimit, 50)
+        : 10;
+
+    const result = await MatchResults.findOne({ group }).lean();
+
+    if (!result) {
+      return res
+        .set("Cache-Control", "no-store")
+        .json({ group, total: 0, entries: [], teams: [] });
+    }
+
+    const teamNames = new Map(
+      (result.teams || []).map(team => [
+        team.registrationId.toString(),
+        team.teamName
+      ])
+    );
+
+    const history = result.history || [];
+    const start = Math.max(0, history.length - limit);
+
+    const entries = history.slice(start).map((entry, offset) => {
+      const isTieBreaker = entry.type === "tieBreaker";
+      const team1Id = (
+        isTieBreaker ? entry.team1Id : entry.winnerId
+      )?.toString();
+      const team2Id = (
+        isTieBreaker ? entry.team2Id : entry.loserId
+      )?.toString();
+
+      return {
+        _id: entry._id ? entry._id.toString() : null,
+        position: start + offset + 1,
+        type: isTieBreaker ? "tieBreaker" : "match",
+        createdAt: entry.createdAt || null,
+        team1Id,
+        team2Id,
+        team1Name:
+          teamNames.get(team1Id) || (isTieBreaker ? "Team 1" : "Winner"),
+        team2Name:
+          teamNames.get(team2Id) || (isTieBreaker ? "Team 2" : "Loser"),
+        team1RoundPoints: isTieBreaker
+          ? entry.team1RoundPoints || 0
+          : entry.winnerRoundPoints || 0,
+        team2RoundPoints: isTieBreaker
+          ? entry.team2RoundPoints || 0
+          : entry.loserRoundPoints || 0,
+        loserRounds: isTieBreaker ? null : entry.loserRounds
+      };
+    });
+
+    return res.set("Cache-Control", "no-store").json({
+      group,
+      total: history.length,
+      entries: entries.reverse(),
+      teams: result.teams
+    });
+  } catch (error) {
+    console.error("Loading match history failed:", error.message);
+
+    return res.status(500).json({
+      message: "Could not load the latest entries."
+    });
+  }
+});
+
+// ADMIN: Permanently delete one point entry and revert its points so the
+// score can be entered again.
+app.delete(
+  "/api/admin/standings/:group/history/:entryId",
+  verifyAdmin,
+  async (req, res) => {
+    try {
+      const { group, entryId } = req.params;
+
+      if (!["A", "B"].includes(group)) {
+        return res.status(400).json({ message: "Group must be A or B." });
+      }
+
+      if (!mongoose.isValidObjectId(entryId)) {
+        return res.status(400).json({ message: "Invalid entry ID." });
+      }
+
+      const result = await MatchResults.findOne({ group });
+
+      if (!result || result.history.length === 0) {
+        return res.status(404).json({
+          message: "No match history available to delete."
+        });
+      }
+
+      const entryIndex = result.history.findIndex(
+        entry => entry._id && entry._id.toString() === entryId
+      );
+
+      if (entryIndex === -1) {
+        return res.status(404).json({ message: "Entry not found." });
+      }
+
+      const entry = result.history[entryIndex];
+      const revertError = revertHistoryEntry(result, entry);
+
+      if (revertError) {
+        return res.status(409).json({ message: revertError });
+      }
+
+      result.history.splice(entryIndex, 1);
+      await result.save();
+
+      return res.json({
+        message: "Entry deleted permanently. The score can be entered again.",
+        group,
+        teams: result.teams,
+        history: result.history
+      });
+    } catch (error) {
+      console.error("Deleting match entry failed:", error.message);
+
+      return res.status(500).json({
+        message: "Could not delete the entry."
+      });
+    }
+  }
+);
 
 function getCloudinaryPublicId(registration) {
   // Use the stored Cloudinary ID for new registrations.

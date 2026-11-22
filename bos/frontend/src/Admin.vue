@@ -236,7 +236,7 @@
                   <p>Assigned To: {{ match.assignedTo }}</p>
                   <p>Match Date: {{ new Date(match.matchDate).toLocaleString() }}</p>
                   <div class="scheduled-match-actions">
-                    <button v-if="new Date(match.matchDate).getTime() > Date.now()" type="button" class="edit-match-btn" @click="editScheduledMatch(match)"> EDIT </button>
+                    <button type="button" class="edit-match-btn" @click="editScheduledMatch(match)"> EDIT </button>
                     <button type="button" class="delete-match-btn" @click="deleteScheduledMatch(match)"> DELETE </button>
                   </div>
                 </div>
@@ -269,9 +269,59 @@
                 <button type="button" class="cancel-edit-match-btn" @click="editingScheduledMatchId = ''"> CANCEL EDIT </button>
                 <button type="button" class="primary-btn" @click="saveScheduledMatchEdits"> SAVE CHANGES </button>
               </div>
+
+              <div v-if="editingCompletedMatchId" class="edit-scheduled-match-form edit-completed-match-form">
+                <h3>Edit Completed Match Teams</h3>
+                <p class="edit-completed-hint">
+                  This match is already completed, so the date and time cannot be changed.
+                  Pick the correct teams from the dropdowns below.
+                </p>
+
+                <label for="editCompletedGroup">Group</label>
+                <select
+                  id="editCompletedGroup"
+                  v-model="editScheduleGroup"
+                  @change="editScheduleTeam1 = ''; editScheduleTeam2 = ''"
+                  required
+                >
+                  <option value="A">Group A</option>
+                  <option value="B">Group B</option>
+                </select>
+
+                <label for="editCompletedTeam1">Team 1</label>
+                <select id="editCompletedTeam1" v-model="editScheduleTeam1" required>
+                  <option value="" disabled>Select team</option>
+                  <option v-for="team in editScheduleGroupTeams" :key="team._id" :value="team._id">
+                    {{ team.teamName }}
+                  </option>
+                </select>
+
+                <label for="editCompletedTeam2">Team 2</label>
+                <select id="editCompletedTeam2" v-model="editScheduleTeam2" required>
+                  <option value="" disabled>Select team</option>
+                  <option
+                    v-for="team in editScheduleGroupTeams"
+                    :key="team._id"
+                    :value="team._id"
+                    :disabled="isEditOpponentDisabled(team._id)"
+                  >
+                    {{ team.teamName }} {{ isEditOpponentDisabled(team._id) ? '(Already Scheduled)' : '' }}
+                  </option>
+                </select>
+
+                <button type="button" class="cancel-edit-match-btn" @click="closeCompletedMatchEdit"> CANCEL EDIT </button>
+                <button
+                  type="button"
+                  class="primary-btn"
+                  :disabled="savingCompletedEdit"
+                  @click="saveCompletedMatchEdits"
+                >
+                  {{ savingCompletedEdit ? "SAVING..." : "SAVE CHANGES" }}
+                </button>
+              </div>
             </section>
           </div>
-       
+
           <p v-if="scheduleError" class="error-message"> {{ scheduleError }} </p>
           <button class="primary-btn" type="submit"> SCHEDULE MATCH </button>
         </form>
@@ -287,6 +337,7 @@
           </div>
           
           <p v-if="matchError" class="error-message"> {{ matchError }} </p>
+          <p v-if="matchMessage" class="success-message"> {{ matchMessage }} </p>
           
           <form class="match-form" @submit.prevent="saveMatch">
             <label for="matchGroup">Select Group</label>
@@ -455,10 +506,10 @@
       <button
       class="undo-match-btn"
       type="button"
-      :disabled="matchSaving || undoingMatch"
-      @click="undoLastMatch"
+      :disabled="matchSaving"
+      @click="openLatestEntries"
     >
-      {{ undoingMatch ? "UNDOING..." : "UNDO LAST MATCH" }}
+      UNDO / DELETE LAST
     </button>
   </form>
 </section>
@@ -683,7 +734,76 @@
         </form>
       </section>
     </div>
-  </div>
+
+    <!-- Latest entries (undo / permanent delete) — kept at root so it renders
+         even while the tournament is running. -->
+      <div v-if="latestEntriesOpen" class="scheduled-matches-overlay latest-entries-overlay" @click.self="closeLatestEntries">
+        <section class="scheduled-matches-panel latest-entries-panel" role="dialog" aria-modal="true" aria-labelledby="latestEntriesTitle">
+          <div class="scheduled-matches-panel-header">
+            <div class="scheduled-matches-title">
+              <span class="scheduled-matches-eyebrow">MATCH ENTRY</span>
+              <h3 id="latestEntriesTitle">Latest Entries · Group {{ latestEntriesGroup }}</h3>
+              <p>Deleting an entry removes it permanently and rolls its points back, so the score can be entered again.</p>
+            </div>
+            <button type="button" class="close-scheduled-matches-btn" @click="closeLatestEntries"> CLOSE </button>
+          </div>
+
+          <p v-if="latestEntriesError" class="error-message"> {{ latestEntriesError }} </p>
+
+          <div v-if="latestEntriesLoading" class="scheduled-match-empty">
+            Loading latest entries...
+          </div>
+
+          <div v-else-if="latestEntries.length === 0" class="scheduled-match-empty">
+            No point entries recorded for Group {{ latestEntriesGroup }}.
+          </div>
+
+          <div v-else class="latest-entries-list">
+            <div
+              v-for="entry in latestEntries"
+              :key="entry._id || entry.position"
+              class="latest-entry-item"
+            >
+              <div class="latest-entry-main">
+                <span
+                  class="latest-entry-badge"
+                  :class="entry.type === 'tieBreaker' ? 'is-tie' : 'is-match'"
+                >
+                  {{ entry.type === "tieBreaker" ? "TIE BREAKER" : "MATCH" }}
+                </span>
+
+                <div class="latest-entry-info">
+                  <h4>
+                    {{ entry.team1Name }}
+                    {{ entry.type === "tieBreaker" ? "vs" : "beat" }}
+                    {{ entry.team2Name }}
+                  </h4>
+                  <p v-if="entry.type === 'tieBreaker'">
+                    Both teams lose 10 round points.
+                  </p>
+                  <p v-else>
+                    {{ entry.team2Name }} took {{ entry.loserRounds }} round(s)
+                    · {{ entry.team1RoundPoints }} RP to winner
+                  </p>
+                  <span class="latest-entry-meta">
+                    Entry #{{ entry.position }} of {{ latestEntriesTotal }}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="delete-entry-btn"
+                :disabled="!entry._id || !!deletingEntryId"
+                @click="deleteLatestEntry(entry)"
+              >
+                {{ deletingEntryId === entry._id ? "DELETING..." : "DELETE" }}
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
 </template>
 
 <script>
@@ -733,7 +853,6 @@ export default {
       loserId: "",
       loserRounds: null,
       matchSaving: false,
-      undoingMatch: false,
       matchError: "",
       matchMessage: "",
       tieGroup: "A",
@@ -779,7 +898,16 @@ export default {
       editScheduleGroup: "A",
       editScheduleTeam1: "",
       editScheduleTeam2: "",
-      editScheduleAssignedTo: ""
+      editScheduleAssignedTo: "",
+      editingCompletedMatchId: "",
+      savingCompletedEdit: false,
+      latestEntriesOpen: false,
+      latestEntriesGroup: "A",
+      latestEntries: [],
+      latestEntriesTotal: 0,
+      latestEntriesLoading: false,
+      latestEntriesError: "",
+      deletingEntryId: ""
     };
   },
 
@@ -1071,7 +1199,8 @@ isEditOpponentDisabled(opponentId) {
 
     // Exclude the match currently being edited
     if (
-      String(match._id) === String(this.editingScheduledMatchId)
+      String(match._id) ===
+      String(this.editingScheduledMatchId || this.editingCompletedMatchId)
     ) {
       return false;
     }
@@ -1097,10 +1226,20 @@ isEditOpponentDisabled(opponentId) {
     },
     
     editScheduledMatch(match) {
+  // Completed matches can only have their teams corrected.
   if (new Date(match.matchDate).getTime() <= this.currentTime) {
-    alert("Completed matches cannot be edited.");
+    this.editingScheduledMatchId = "";
+    this.editScheduleDate = "";
+    this.editScheduleTime = "";
+    this.editScheduleAssignedTo = "";
+    this.editingCompletedMatchId = match._id;
+    this.editScheduleGroup = match.group;
+    this.editScheduleTeam1 = match.team1Id;
+    this.editScheduleTeam2 = match.team2Id;
     return;
   }
+
+  this.editingCompletedMatchId = "";
 
   const matchDate = new Date(match.matchDate);
 
@@ -1198,6 +1337,73 @@ async saveScheduledMatchEdits() {
   } catch (error) {
     console.error("Updating scheduled match failed:", error);
     alert("Could not update the scheduled match. Please try again.");
+  }
+},
+
+closeCompletedMatchEdit() {
+  this.editingCompletedMatchId = "";
+  this.editScheduleGroup = "A";
+  this.editScheduleTeam1 = "";
+  this.editScheduleTeam2 = "";
+},
+
+async saveCompletedMatchEdits() {
+  if (!this.editingCompletedMatchId) {
+    alert("Please select a match to edit.");
+    return;
+  }
+
+  if (
+    !this.editScheduleTeam1 ||
+    !this.editScheduleTeam2 ||
+    this.editScheduleTeam1 === this.editScheduleTeam2
+  ) {
+    alert("Please select two different teams.");
+    return;
+  }
+
+  this.savingCompletedEdit = true;
+
+  try {
+    const response = await fetch(
+      `https://battle-of-snipers.onrender.com/api/admin/scheduled-matches/${this.editingCompletedMatchId}/teams`,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + this.token
+        },
+        body: JSON.stringify({
+          group: this.editScheduleGroup,
+          team1Id: this.editScheduleTeam1,
+          team2Id: this.editScheduleTeam2
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        this.logout();
+        this.errorMessage = data.message || "Please log in again.";
+        return;
+      }
+
+      alert(data.message || "Could not update the match teams.");
+      return;
+    }
+
+    alert("Match teams updated successfully.");
+
+    this.closeCompletedMatchEdit();
+    await this.loadScheduledMatches();
+    await this.loadRegistrations();
+  } catch (error) {
+    console.error("Updating match teams failed:", error);
+    alert("Could not update the match teams. Please try again.");
+  } finally {
+    this.savingCompletedEdit = false;
   }
 },
 
@@ -1995,24 +2201,31 @@ async saveTieBreaker() {
   }
 },
 
-async undoLastMatch() {
-  if (this.matchSaving || this.undoingMatch) return;
+openLatestEntries() {
+  if (this.matchSaving) return;
 
-  if (!window.confirm(
-    `Undo the last match recorded for Group ${this.matchGroup}?`
-  )) {
-    return;
-  }
+  this.latestEntriesGroup = this.matchGroup;
+  this.latestEntriesOpen = true;
+  this.latestEntriesError = "";
+  this.loadLatestEntries();
+},
 
-  this.undoingMatch = true;
-  this.matchError = "";
-  this.matchMessage = "";
+closeLatestEntries() {
+  this.latestEntriesOpen = false;
+  this.latestEntries = [];
+  this.latestEntriesTotal = 0;
+  this.latestEntriesError = "";
+  this.deletingEntryId = "";
+},
+
+async loadLatestEntries() {
+  this.latestEntriesLoading = true;
+  this.latestEntriesError = "";
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/standings/${this.matchGroup}/undo`,
+      `https://battle-of-snipers.onrender.com/api/admin/standings/${this.latestEntriesGroup}/history?limit=20`,
       {
-        method: "POST",
         headers: {
           Authorization: "Bearer " + this.token
         }
@@ -2023,20 +2236,75 @@ async undoLastMatch() {
 
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
+        this.closeLatestEntries();
         this.logout();
         this.errorMessage = data.message || "Please log in again.";
         return;
       }
 
-      throw new Error(data.message || "Could not undo match.");
+      throw new Error(data.message || "Could not load the latest entries.");
     }
 
+    this.latestEntries = data.entries || [];
+    this.latestEntriesTotal = data.total || 0;
     await this.loadAdminPlayoffs();
-    this.matchMessage = data.message || "Last match undone.";
   } catch (error) {
-    this.matchError = error.message || "Could not undo match.";
+    this.latestEntriesError =
+      error.message || "Could not load the latest entries.";
   } finally {
-    this.undoingMatch = false;
+    this.latestEntriesLoading = false;
+  }
+},
+
+async deleteLatestEntry(entry) {
+  if (!entry || !entry._id || this.deletingEntryId) return;
+
+  const label =
+    entry.type === "tieBreaker"
+      ? `${entry.team1Name} vs ${entry.team2Name}`
+      : `${entry.team1Name} beat ${entry.team2Name}`;
+
+  const confirmed = window.confirm(
+    `Permanently delete entry #${entry.position} (${label})?\n\n` +
+      "Its points will be rolled back so the score can be entered again."
+  );
+
+  if (!confirmed) return;
+
+  this.deletingEntryId = entry._id;
+  this.latestEntriesError = "";
+
+  try {
+    const response = await fetch(
+      `https://battle-of-snipers.onrender.com/api/admin/standings/${this.latestEntriesGroup}/history/${entry._id}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer " + this.token
+        }
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        this.closeLatestEntries();
+        this.logout();
+        this.errorMessage = data.message || "Please log in again.";
+        return;
+      }
+
+      throw new Error(data.message || "Could not delete the entry.");
+    }
+
+    this.matchMessage = data.message || "Entry deleted.";
+    await this.loadLatestEntries();
+  } catch (error) {
+    this.latestEntriesError =
+      error.message || "Could not delete the entry.";
+  } finally {
+    this.deletingEntryId = "";
   }
 },
 
@@ -3068,6 +3336,58 @@ tbody tr:hover {
   cursor: not-allowed;
 }
 
+.match-entry-card .undo-match-btn {
+  width: 100%;
+  margin-top: 16px;
+}
+
+/* Completed match: team dropdown edit form */
+.scheduled-matches-overlay .edit-completed-match-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 22px;
+  padding: 20px;
+  border: 1px solid #2b2d37;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #191a22, #121319);
+}
+
+.scheduled-matches-overlay .edit-completed-match-form h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.edit-completed-hint {
+  margin: 0 0 6px;
+  color: #9699a6;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.scheduled-matches-overlay .edit-completed-match-form label {
+  color: #a9abb7;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.scheduled-matches-overlay .edit-completed-match-form select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #30323b;
+  border-radius: 10px;
+  background: #17181f;
+  color: #ffffff;
+  font-size: 14px;
+  outline: none;
+  color-scheme: dark;
+}
+
+.scheduled-matches-overlay .edit-completed-match-form select:focus {
+  border-color: #e9bd58;
+}
+
 .match-help {
   color: #d5ac50;
   font-size: 12px;
@@ -3704,6 +4024,110 @@ select option {
   text-align: center;
 }
 
+/* Latest entries panel */
+.latest-entries-list {
+  display: grid;
+  gap: 12px;
+  padding-top: 20px;
+}
+
+.latest-entry-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid #2b2d37;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #191a22, #121319);
+  transition: border-color 0.2s ease;
+}
+
+.latest-entry-item:hover {
+  border-color: rgba(233, 189, 88, 0.65);
+}
+
+.latest-entry-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.latest-entry-badge {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.latest-entry-badge.is-match {
+  border: 1px solid rgba(233, 189, 88, 0.5);
+  background: rgba(233, 189, 88, 0.1);
+  color: #e9bd58;
+}
+
+.latest-entry-badge.is-tie {
+  border: 1px solid rgba(130, 150, 255, 0.5);
+  background: rgba(130, 150, 255, 0.1);
+  color: #9fb0ff;
+}
+
+.latest-entry-info {
+  min-width: 0;
+}
+
+.latest-entry-info h4 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.latest-entry-info p {
+  margin: 0 0 6px;
+  color: #a9abb7;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.latest-entry-meta {
+  color: #9699a6;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+}
+
+.delete-entry-btn {
+  flex-shrink: 0;
+  padding: 11px 20px;
+  border: 1px solid #ef5350;
+  border-radius: 8px;
+  background: rgba(239, 83, 80, 0.09);
+  color: #ff6b68;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.delete-entry-btn:hover:not(:disabled) {
+  background: #ef5350;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(239, 83, 80, 0.22);
+  transform: translateY(-2px);
+}
+
+.delete-entry-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* Small screens */
 @media (max-width: 600px) {
   .scheduled-matches-overlay {
@@ -3722,6 +4146,20 @@ select option {
 
   .scheduled-matches-overlay .scheduled-match-item {
     padding: 15px;
+  }
+
+  .latest-entry-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .latest-entry-main {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .delete-entry-btn {
+    width: 100%;
   }
 }
 
