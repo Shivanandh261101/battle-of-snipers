@@ -1307,13 +1307,36 @@ function getQualificationStatus(team, teams, qualifiersPerGroup, maxMatches) {
   return null;
 }
 
-function getRankMovement(currentTeams, history) {
-  const movement = {};
+// Standings order: total points, round points, then the rank each team held
+// before its own latest match. That last step keeps a team ahead when two
+// teams finish level on points and rounds.
+function compareStandings(a, b, previousRanks = new Map()) {
+  const totalDiff = b.totalPoints - a.totalPoints;
+  if (totalDiff) return totalDiff;
 
-  const sortStandings = (a, b) =>
-    b.totalPoints - a.totalPoints ||
-    b.roundsPoints - a.roundsPoints ||
-    a.teamName.localeCompare(b.teamName);
+  const roundsDiff = b.roundsPoints - a.roundsPoints;
+  if (roundsDiff) return roundsDiff;
+
+  const aRank = previousRanks.get(a._id?.toString()) ?? Number.POSITIVE_INFINITY;
+  const bRank = previousRanks.get(b._id?.toString()) ?? Number.POSITIVE_INFINITY;
+
+  if (aRank !== bRank) return aRank - bRank;
+
+  return a.teamName.localeCompare(b.teamName);
+}
+
+function getStandingsRanks(teams, previousRanks) {
+  return new Map(
+    [...teams]
+      .sort((a, b) => compareStandings(a, b, previousRanks))
+      .map((team, index) => [team._id.toString(), index + 1])
+  );
+}
+
+// Replays history to find the rank each team held before its own latest event.
+// Those ranks are also the tie-break key for teams level on points and rounds.
+function buildStandingsContext(currentTeams, history) {
+  const movement = {};
 
   // Rebuild standings from the complete match history.
   const replayTeams = currentTeams.map(team => ({
@@ -1326,19 +1349,9 @@ function getRankMovement(currentTeams, history) {
     played: 0
   }));
 
-  // Stores each team's rank immediately after its own latest event.
-  const lastPlayedRank = new Map();
+  const previousRanks = new Map();
 
-  const getRanks = () => {
-    return new Map(
-      [...replayTeams]
-        .sort(sortStandings)
-        .map((team, index) => [
-          team._id.toString(),
-          index + 1
-        ])
-    );
-  };
+  const getRanks = () => getStandingsRanks(replayTeams, previousRanks);
 
   for (const event of history || []) {
     const ranksBeforeEvent = getRanks();
@@ -1395,33 +1408,27 @@ function getRankMovement(currentTeams, history) {
     }
 
     // Keep the rank from BEFORE this team's latest match.
-for (const id of involvedIds) {
-  lastPlayedRank.set(id, ranksBeforeEvent.get(id));
-}
+    for (const id of involvedIds) {
+      previousRanks.set(id, ranksBeforeEvent.get(id));
+    }
   }
 
-  // Current live rankings.
-  const currentRanks = new Map(
-    [...currentTeams]
-      .sort(sortStandings)
-      .map((team, index) => [
-        team._id.toString(),
-        index + 1
-      ])
-  );
+  const currentRanks = getStandingsRanks(currentTeams, previousRanks);
 
-  // Compare each team with its rank after its own latest event.
+  // Compare each team with its rank before its own latest match.
   for (const team of currentTeams) {
     const id = team._id.toString();
-    const referenceRank = lastPlayedRank.get(id);
+    const referenceRank = previousRanks.get(id);
     const currentRank = currentRanks.get(id);
 
-    movement[id] = referenceRank
-      ? referenceRank - currentRank
-      : 0;
+    movement[id] = referenceRank ? referenceRank - currentRank : 0;
   }
 
-  return movement;
+  return { movement, previousRanks };
+}
+
+function getRankMovement(currentTeams, history) {
+  return buildStandingsContext(currentTeams, history).movement;
 }
 
 // ADMIN: Save a match result
@@ -1757,18 +1764,15 @@ for (const group of ["A", "B"]) {
         roundsPoints: score?.roundsPoints || 0,
         totalPoints: score?.totalPoints || 0
       };
-    })
-    .sort((a, b) =>
-      b.totalPoints - a.totalPoints ||
-      b.roundsPoints - a.roundsPoints ||
-      a.teamName.localeCompare(b.teamName)
-    );
+    });
 
-  // Compare current standings with standings before the latest match.
-  const rankMovement = getRankMovement(
+  // Level teams keep the order they held before their latest match.
+  const { movement: rankMovement, previousRanks } = buildStandingsContext(
     groupTeams,
     savedResult?.history || []
   );
+
+  groupTeams.sort((a, b) => compareStandings(a, b, previousRanks));
 
   groups[group] = groupTeams.map(team => ({
     ...team,
@@ -1879,7 +1883,7 @@ async function buildSeason7Playoffs() {
 
     const savedTeams = savedGroup?.teams || [];
 
-    groups[group] = registrations
+    const groupTeams = registrations
       .filter(team => team.group === group)
       .map(team => {
         const score = savedTeams.find(
@@ -1898,12 +1902,16 @@ async function buildSeason7Playoffs() {
           roundsPoints: score?.roundsPoints || 0,
           totalPoints: score?.totalPoints || 0
         };
-      })
-      .sort((a, b) =>
-        b.totalPoints - a.totalPoints ||
-        b.roundsPoints - a.roundsPoints ||
-        a.teamName.localeCompare(b.teamName)
-      );
+      });
+
+    const { previousRanks } = buildStandingsContext(
+      groupTeams,
+      savedGroup?.history || []
+    );
+
+    groups[group] = groupTeams.sort((a, b) =>
+      compareStandings(a, b, previousRanks)
+    );
   }
 
   const requiredA = settings?.groupAMatches;
