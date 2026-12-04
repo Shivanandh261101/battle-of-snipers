@@ -1780,7 +1780,7 @@ for (const group of ["A", "B"]) {
     rankChange: rankMovement[team._id.toString()] || 0,
 
     qualificationStatus:
-      settings?.tournamentStarted && groupTeams.some(row => row.played > 0)
+      groupTeams.some(row => row.played > 0)
         ? getQualificationStatus(
             team,
             groupTeams,
