@@ -4521,6 +4521,64 @@ try {
   font-size: 20px;
 }
 
+/* Both-groups layout: tighten the numeric columns and logo so the TEAM
+   column has enough room for long names without widening the 2400px image. */
+.points-export-poster.is-both .poster-table col.poster-col-rank {
+  width: 70px;
+}
+
+.points-export-poster.is-both .poster-table col.poster-col-stat {
+  width: 64px;
+}
+
+.points-export-poster.is-both .poster-table col.poster-col-rp {
+  width: 84px;
+}
+
+.points-export-poster.is-both .poster-table col.poster-col-total {
+  width: 94px;
+}
+
+.points-export-poster.is-both .poster-table col.poster-col-status {
+  width: 96px;
+}
+
+.points-export-poster.is-both .poster-table th.poster-col-rank,
+.points-export-poster.is-both .poster-table td.poster-col-rank {
+  width: 70px;
+}
+
+.points-export-poster.is-both .poster-table th.poster-col-stat,
+.points-export-poster.is-both .poster-table td.poster-col-stat {
+  width: 64px;
+}
+
+.points-export-poster.is-both .poster-table th.poster-col-rp,
+.points-export-poster.is-both .poster-table td.poster-col-rp {
+  width: 84px;
+}
+
+.points-export-poster.is-both .poster-table th.poster-col-total,
+.points-export-poster.is-both .poster-table td.poster-col-total {
+  width: 94px;
+}
+
+.points-export-poster.is-both .poster-table th.poster-col-status,
+.points-export-poster.is-both .poster-table td.poster-col-status {
+  width: 96px;
+}
+
+.points-export-poster.is-both .poster-team-logo {
+  width: 44px;
+  height: 44px;
+  margin-right: 14px;
+}
+
+.points-export-poster.is-both .poster-no-logo {
+  width: 44px;
+  margin-right: 14px;
+}
+
 .poster-top-accent {
   height: 8px;
   margin-bottom: 44px;
