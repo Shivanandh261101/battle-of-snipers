@@ -168,6 +168,8 @@ if (!settings || settings.registrationOpen) {
       });
     }
 
+    const playerId = player._id.toString();
+
     const scheduledMatches = await ScheduledMatch.find({
   $or: [
     { team1Name: player.teamName },
@@ -245,8 +247,63 @@ const matchesWithScores = scheduledMatches.map(match => {
   };
 });
 
+// Playoff matches the player's team is involved in, plus an elimination
+// notice so the player dashboard can replace "No upcoming matches".
+let playoffMatches = [];
+let elimination = null;
+
+try {
+  const bracket = await buildSeason7Playoffs();
+
+  if (bracket.unlocked) {
+    const stageEntries = getSeason7PlayoffStageEntries(bracket);
+
+    stageEntries.forEach(({ stage, label, matches }) => {
+      matches.forEach(match => {
+        const isPlayerTeam =
+          match.team1Id === playerId ||
+          match.team2Id === playerId;
+
+        if (!isPlayerTeam || !match.schedule) return;
+
+        playoffMatches.push({
+          _id: `playoff-${stage}-${match.match}`,
+          isPlayoff: true,
+          stage,
+          stageLabel: label,
+          matchLabel: getSeason7PlayoffMatchLabel(stage, match.match),
+          group: null,
+          team1Name: match.team1,
+          team2Name: match.team2,
+          team1Id: match.team1Id,
+          team2Id: match.team2Id,
+          team1Logo: match.team1Logo,
+          team2Logo: match.team2Logo,
+          matchDate: match.schedule.matchDate,
+          assignedTo: match.schedule.assignedTo,
+          result: match.winnerId
+            ? {
+                type: "playoff",
+                team1Score: match.score1,
+                team2Score: match.score2,
+                winnerId: match.winnerId
+              }
+            : null
+        });
+      });
+    });
+
+    elimination = getSeason7PlayerElimination(bracket, playerId);
+  }
+} catch (error) {
+  // A playoff lookup failure should never hide the player's league matches.
+  console.error("Loading playoff info for player failed:", error.message);
+}
+
 return res.json({
-  scheduledMatches: matchesWithScores
+  scheduledMatches: matchesWithScores,
+  playoffMatches,
+  elimination
 });
   } catch (error) {
     console.error("Loading scheduled matches failed:", error.message);
@@ -2139,6 +2196,88 @@ async function buildSeason7Playoffs() {
   };
 }
 
+
+// Return every playoff stage in bracket order so callers can walk the
+// stages without hardcoding the round layout.
+function getSeason7PlayoffStageEntries(bracket) {
+  return [
+    {
+      stage: "eliminators",
+      label: "Eliminators",
+      matches: bracket.eliminators || []
+    },
+    {
+      stage: "semiFinals",
+      label: "Semi Finals",
+      matches: bracket.semiFinals || []
+    },
+    {
+      stage: "finals",
+      label: "Finals",
+      matches: bracket.finals || []
+    },
+    {
+      stage: "grandFinal",
+      label: "Grand Final",
+      matches: bracket.grandFinal ? [bracket.grandFinal] : []
+    }
+  ];
+}
+
+function getSeason7PlayoffMatchLabel(stage, matchId) {
+  const number = String(matchId || "").replace(/\D/g, "");
+
+  if (stage === "eliminators") return `Eliminator ${number || 1}`;
+  if (stage === "semiFinals") return `Semi Final ${number || 1}`;
+  if (stage === "finals") return `Final ${number || 1}`;
+  return "Grand Final";
+}
+
+// Work out where a team's playoff run ended. Champion and runner-up are
+// deliberately not labelled as eliminated.
+function getSeason7PlayerElimination(bracket, playerId) {
+  const stageEntries = getSeason7PlayoffStageEntries(bracket);
+  const appearances = [];
+
+  stageEntries.forEach(({ stage, label, matches }) => {
+    matches.forEach(match => {
+      if (match.team1Id === playerId || match.team2Id === playerId) {
+        appearances.push({ stage, label, match });
+      }
+    });
+  });
+
+  if (!appearances.length) {
+    return {
+      stage: "league",
+      stageLabel: "League Stage",
+      title: "SEASON 7 · ELIMINATED",
+      message:
+        "Your team did not qualify for the Season 7 playoffs. Thank you for competing."
+    };
+  }
+
+  // Reaching the Grand Final means the team is the champion or runner-up.
+  if (appearances.some(item => item.stage === "grandFinal")) {
+    return null;
+  }
+
+  const deepest = appearances[appearances.length - 1];
+
+  if (
+    deepest.match.winnerId &&
+    deepest.match.winnerId !== playerId
+  ) {
+    return {
+      stage: deepest.stage,
+      stageLabel: deepest.label,
+      title: `SEASON 7 · ELIMINATED IN ${deepest.label.toUpperCase()}`,
+      message: `Your team's Season 7 playoff run ended in the ${deepest.label}. Thank you for competing.`
+    };
+  }
+
+  return null;
+}
 
 // PUBLIC: GET SEASON 7 PLAYOFF BRACKET
 
