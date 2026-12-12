@@ -352,6 +352,7 @@
         v-if="playoffDownloadMenuOpen"
         class="download-menu playoff-download-menu"
         role="menu"
+        @click.stop
       >
         <template v-if="!playoffDownloadStage">
           <span class="download-menu-heading">Choose a stage</span>
@@ -1630,7 +1631,7 @@ import posterLogo from "./images/img1.png";
 const API_BASE_URL =
   typeof window !== "undefined" &&
   ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
-    ? "http://localhost:5000"
+    ? "https://battle-of-snipers.onrender.com"
     : "https://battle-of-snipers.onrender.com";
 
 const PLAYOFF_DOWNLOAD_STAGES = [
@@ -5977,6 +5978,10 @@ try {
 }
 
 .playoff-export-poster .poster-logo.playoff-poster-logo {
+  position: static;
+  inset: auto;
+  display: block;
+  flex: 0 0 auto;
   width: 150px;
   height: 150px;
   margin: 0;
@@ -5986,6 +5991,7 @@ try {
   background: transparent;
   object-fit: contain;
 }
+
 
 .playoff-export-poster .poster-kicker {
   font-size: 28px;

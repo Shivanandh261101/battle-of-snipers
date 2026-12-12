@@ -79,7 +79,7 @@ import LiveStandings from "./LiveStandings.vue";
 const API_BASE_URL =
   typeof window !== "undefined" &&
   ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
-    ? "http://localhost:5000"
+    ? "https://battle-of-snipers.onrender.com"
     : "https://battle-of-snipers.onrender.com";
 
 export default {
