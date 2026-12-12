@@ -1810,6 +1810,23 @@ const PLAYOFF_BEST_OF = {
   grandFinal: 7
 };
 
+const PLAYOFF_MATCH_IDS = {
+  eliminators: ["E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"],
+  semiFinals: ["SF1", "SF2", "SF3", "SF4"],
+  finals: ["Final 1", "Final 2"],
+  grandFinal: ["Grand Final"]
+};
+
+function getScheduleMinute(value) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  return Math.floor(date.getTime() / 60000);
+}
+
 function getPlayoffMatch(results, stage, match, team1, team2) {
   const games = results
     .filter(r => r.stage === stage && r.match === match)
@@ -1847,6 +1864,8 @@ function getPlayoffMatch(results, stage, match, team1, team2) {
     team2: team2?.teamName || `${match} Team 2`,
     team1Id,
     team2Id,
+    team1Logo: team1?.teamLogo || null,
+    team2Logo: team2?.teamLogo || null,
     score1: team1Wins,
     score2: team2Wins,
     winner,
@@ -1873,6 +1892,10 @@ async function buildSeason7Playoffs() {
   }).lean();
 
   const savedResults = season?.playoffs?.results || [];
+
+  const savedSchedules = Array.isArray(season?.playoffs?.schedules)
+    ? season.playoffs.schedules
+    : [];
 
   const groups = { A: [], B: [] };
 
@@ -1930,6 +1953,7 @@ async function buildSeason7Playoffs() {
       unlocked: false,
       groups,
       savedResults,
+      schedules: savedSchedules,
       requiredMatches: {
         groupA: requiredA,
         groupB: requiredB
@@ -1996,6 +2020,8 @@ async function buildSeason7Playoffs() {
       team2: team2?.teamName || `E${pair[1] + 1} Winner`,
       team1Id: team1?._id?.toString() || null,
       team2Id: team2?._id?.toString() || null,
+      team1Logo: team1?.teamLogo || null,
+      team2Logo: team2?.teamLogo || null,
       score1: 0,
       score2: 0,
       winner: null,
@@ -2037,6 +2063,8 @@ async function buildSeason7Playoffs() {
       team2: team2?.teamName || `SF${pair[1] + 1} Winner`,
       team1Id: team1?._id?.toString() || null,
       team2Id: team2?._id?.toString() || null,
+      team1Logo: team1?.teamLogo || null,
+      team2Logo: team2?.teamLogo || null,
       score1: 0,
       score2: 0,
       winner: null,
@@ -2070,6 +2098,8 @@ async function buildSeason7Playoffs() {
       team2: final2Winner?.teamName || "Final 2 Winner",
       team1Id: final1Winner?._id?.toString() || null,
       team2Id: final2Winner?._id?.toString() || null,
+      team1Logo: final1Winner?.teamLogo || null,
+      team2Logo: final2Winner?.teamLogo || null,
       score1: 0,
       score2: 0,
       winner: null,
@@ -2077,13 +2107,35 @@ async function buildSeason7Playoffs() {
       games: []
     };
 
+  // Attach each saved schedule to its bracket match so every card can show
+  // the date, time and assigned person without another lookup on the client.
+  const attachSchedules = (matches, stage) =>
+    matches.map(item => ({
+      ...item,
+      schedule:
+        savedSchedules.find(
+          schedule =>
+            schedule.stage === stage &&
+            schedule.match === item.match
+        ) || null
+    }));
+
   return {
     unlocked: true,
     groups,
-    eliminators,
-    semiFinals,
-    finals,
-    grandFinal
+    schedules: savedSchedules,
+    eliminators: attachSchedules(eliminators, "eliminators"),
+    semiFinals: attachSchedules(semiFinals, "semiFinals"),
+    finals: attachSchedules(finals, "finals"),
+    grandFinal: {
+      ...grandFinal,
+      schedule:
+        savedSchedules.find(
+          schedule =>
+            schedule.stage === "grandFinal" &&
+            schedule.match === grandFinal.match
+        ) || null
+    }
   };
 }
 
@@ -2101,6 +2153,8 @@ app.get("/api/season7/playoffs", async (req, res) => {
         unlocked: false,
         message: "All teams must complete their league matches.",
         requiredMatches: bracket.requiredMatches,
+        groups: bracket.groups,
+        schedules: bracket.schedules || [],
         eliminators: [],
         semiFinals: [],
         finals: [],
@@ -2111,6 +2165,8 @@ app.get("/api/season7/playoffs", async (req, res) => {
     return res.json({
       unlocked: true,
       message: "Playoffs unlocked.",
+      groups: bracket.groups,
+      schedules: bracket.schedules || [],
       eliminators: bracket.eliminators,
       semiFinals: bracket.semiFinals,
       finals: bracket.finals,
@@ -2334,6 +2390,294 @@ app.post(
 
       return res.status(500).json({
         message: "Could not save playoff result."
+      });
+    }
+  }
+);
+
+// ADMIN: Schedule a Season 7 playoff match.
+// Playoffs can only be scheduled after the league stage is complete, because
+// that is the point where every playoff team is known.
+app.post(
+  "/api/admin/season7/playoffs/schedule",
+  verifyAdmin,
+  async (req, res) => {
+    try {
+      const { stage, match, matchDate, assignedTo } = req.body || {};
+
+      if (!PLAYOFF_MATCH_IDS[stage] || !PLAYOFF_MATCH_IDS[stage].includes(match)) {
+        return res.status(400).json({
+          message: "Invalid playoff stage or match."
+        });
+      }
+
+      if (!assignedTo || !assignedTo.trim()) {
+        return res.status(400).json({
+          message: "Assigned To is required."
+        });
+      }
+
+      const scheduledDate = new Date(matchDate);
+
+      if (
+        !matchDate ||
+        Number.isNaN(scheduledDate.getTime()) ||
+        scheduledDate.getTime() <= Date.now()
+      ) {
+        return res.status(400).json({
+          message: "Select a valid future match date and time."
+        });
+      }
+
+      const settings = await TournamentSettings.findOne();
+
+      if (
+        !settings ||
+        settings.registrationOpen ||
+        !settings.tournamentStarted
+      ) {
+        return res.status(403).json({
+          message:
+            "Playoff scheduling is allowed only after the tournament has started."
+        });
+      }
+
+      const bracket = await buildSeason7Playoffs();
+
+      if (!bracket.unlocked) {
+        return res.status(403).json({
+          message: "Season 7 playoffs are not unlocked yet."
+        });
+      }
+
+      const season = await Season.findOneAndUpdate(
+        { seasonNumber: 7 },
+        {
+          $setOnInsert: {
+            seasonNumber: 7,
+            title: "Season 7",
+            status: "Live",
+            standings: [],
+            matches: [],
+            playoffs: { results: [], schedules: [] }
+          }
+        },
+        {
+          new: true,
+          upsert: true,
+          setDefaultsOnInsert: true
+        }
+      );
+
+      if (!season.playoffs) {
+        season.playoffs = { results: [], schedules: [] };
+      }
+
+      const schedules = Array.isArray(season.playoffs.schedules)
+        ? season.playoffs.schedules
+        : [];
+
+      const trimmedAssignedTo = assignedTo.trim();
+      const existing = schedules.find(
+        schedule => schedule.stage === stage && schedule.match === match
+      );
+
+      const scheduledMinute = getScheduleMinute(scheduledDate);
+      const conflict = schedules.find(schedule => {
+        if (schedule.stage === stage && schedule.match === match) {
+          return false;
+        }
+
+        return (
+          schedule.matchDate &&
+          getScheduleMinute(schedule.matchDate) === scheduledMinute
+        );
+      });
+
+      if (conflict) {
+        return res.status(409).json({
+          message:
+            "Another match is already scheduled at this date and time. " +
+            "Please choose a different time."
+        });
+      }
+
+      if (existing) {
+        existing.matchDate = scheduledDate;
+        existing.assignedTo = trimmedAssignedTo;
+        existing.updatedAt = new Date();
+
+        season.playoffs.schedules = schedules;
+        season.markModified("playoffs");
+        await season.save();
+
+        return res.json({
+          success: true,
+          message: "Playoff schedule updated successfully.",
+          schedules
+        });
+      }
+
+      schedules.push({
+        _id: new mongoose.Types.ObjectId(),
+        stage,
+        match,
+        matchDate: scheduledDate,
+        assignedTo: trimmedAssignedTo,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+
+      season.playoffs.schedules = schedules;
+      season.markModified("playoffs");
+      await season.save();
+
+      return res.status(201).json({
+        success: true,
+        message: "Playoff match scheduled successfully.",
+        schedules
+      });
+    } catch (error) {
+      console.error("Scheduling playoff match failed:", error.message);
+
+      return res.status(500).json({
+        message: "Could not schedule the playoff match."
+      });
+    }
+  }
+);
+
+// ADMIN: Update a saved Season 7 playoff schedule (date, time, assigned person).
+app.put(
+  "/api/admin/season7/playoffs/schedule/:id",
+  verifyAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { matchDate, assignedTo } = req.body || {};
+
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({ message: "Invalid schedule ID." });
+      }
+
+      if (!assignedTo || !assignedTo.trim()) {
+        return res.status(400).json({ message: "Assigned To is required." });
+      }
+
+      const scheduledDate = new Date(matchDate);
+
+      if (
+        !matchDate ||
+        Number.isNaN(scheduledDate.getTime()) ||
+        scheduledDate.getTime() <= Date.now()
+      ) {
+        return res.status(400).json({
+          message: "Select a valid future match date and time."
+        });
+      }
+
+      const season = await Season.findOne({ seasonNumber: 7 });
+
+      if (!season || !season.playoffs) {
+        return res.status(404).json({ message: "Playoff schedule not found." });
+      }
+
+      const schedules = Array.isArray(season.playoffs.schedules)
+        ? season.playoffs.schedules
+        : [];
+
+      const schedule = schedules.find(
+        item => String(item._id) === String(id)
+      );
+
+      if (!schedule) {
+        return res.status(404).json({ message: "Playoff schedule not found." });
+      }
+
+      const scheduledMinute = getScheduleMinute(scheduledDate);
+      const conflict = schedules.find(item => {
+        if (String(item._id) === String(id) || !item.matchDate) {
+          return false;
+        }
+
+        return getScheduleMinute(item.matchDate) === scheduledMinute;
+      });
+
+      if (conflict) {
+        return res.status(409).json({
+          message:
+            "Another match is already scheduled at this date and time. " +
+            "Please choose a different time."
+        });
+      }
+
+      schedule.matchDate = scheduledDate;
+      schedule.assignedTo = assignedTo.trim();
+      schedule.updatedAt = new Date();
+
+      season.playoffs.schedules = schedules;
+      season.markModified("playoffs");
+      await season.save();
+
+      return res.json({
+        success: true,
+        message: "Playoff schedule updated successfully.",
+        schedules
+      });
+    } catch (error) {
+      console.error("Updating playoff schedule failed:", error.message);
+
+      return res.status(500).json({
+        message: "Could not update the playoff schedule."
+      });
+    }
+  }
+);
+
+// ADMIN: Delete a saved Season 7 playoff schedule.
+app.delete(
+  "/api/admin/season7/playoffs/schedule/:id",
+  verifyAdmin,
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({ message: "Invalid schedule ID." });
+      }
+
+      const season = await Season.findOne({ seasonNumber: 7 });
+
+      if (!season || !season.playoffs) {
+        return res.status(404).json({ message: "Playoff schedule not found." });
+      }
+
+      const schedules = Array.isArray(season.playoffs.schedules)
+        ? season.playoffs.schedules
+        : [];
+
+      const nextSchedules = schedules.filter(
+        item => String(item._id) !== String(id)
+      );
+
+      if (nextSchedules.length === schedules.length) {
+        return res.status(404).json({ message: "Playoff schedule not found." });
+      }
+
+      season.playoffs.schedules = nextSchedules;
+      season.markModified("playoffs");
+      await season.save();
+
+      return res.json({
+        success: true,
+        message: "Playoff schedule deleted successfully.",
+        schedules: nextSchedules
+      });
+    } catch (error) {
+      console.error("Deleting playoff schedule failed:", error.message);
+
+      return res.status(500).json({
+        message: "Could not delete the playoff schedule."
       });
     }
   }

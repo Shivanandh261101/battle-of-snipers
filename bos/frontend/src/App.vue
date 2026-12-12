@@ -76,6 +76,12 @@
 import Admin from "./Admin.vue";
 import LiveStandings from "./LiveStandings.vue";
 
+const API_BASE_URL =
+  typeof window !== "undefined" &&
+  ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
+    ? "http://localhost:5000"
+    : "https://battle-of-snipers.onrender.com";
+
 export default {
   name: "App",
   
@@ -122,7 +128,7 @@ export default {
     async loadTournamentMode() {
       try {
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/tournament-mode",
+          `${API_BASE_URL}/api/tournament-mode`,
           { cache: "no-store" }
         );
       
@@ -165,7 +171,7 @@ export default {
         formData.append("teamLogo", this.form.teamLogo);
 
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/register",
+          `${API_BASE_URL}/api/register`,
           {
             method: "POST",
             body: formData

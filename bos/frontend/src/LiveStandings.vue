@@ -283,6 +283,66 @@
     <p>BOS SEASON 7 · ROAD TO CHAMPION</p>
   </div>
 
+  <div
+    v-if="season7Playoffs.unlocked && season7Playoffs.eliminators.length"
+    class="playoff-download-toolbar"
+  >
+    <span class="playoff-download-label">DOWNLOAD ELIMINATORS</span>
+
+    <div
+      class="download-wrapper playoff-download-wrapper"
+      ref="playoffDownloadWrapper"
+    >
+      <button
+        type="button"
+        class="download-trigger download-icon-only"
+        :disabled="playoffDownloadPreparing"
+        aria-haspopup="menu"
+        :aria-expanded="playoffDownloadMenuOpen ? 'true' : 'false'"
+        :aria-label="playoffDownloadPreparing ? 'Preparing eliminators download' : 'Download Eliminators'"
+        :title="playoffDownloadPreparing ? 'Preparing…' : 'Download Eliminators'"
+        @click="togglePlayoffDownloadMenu"
+      >
+        <svg
+          class="download-icon"
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M12 3v12" />
+          <path d="m7 10 5 5 5-5" />
+          <path d="M5 21h14" />
+        </svg>
+      </button>
+
+      <div v-if="playoffDownloadMenuOpen" class="download-menu" role="menu">
+        <button
+          v-for="option in playoffDownloadOptions"
+          :key="option.match"
+          type="button"
+          role="menuitem"
+          class="download-option"
+          :disabled="option.disabled"
+          @click="selectPlayoffDownload(option.match)"
+        >
+          <span class="download-option-label">{{ option.label }}</span>
+          <span class="download-option-sub">{{ option.subtitle }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <p v-if="playoffDownloadError" class="download-error">
+    {{ playoffDownloadError }}
+  </p>
+
   <p v-if="season7PlayoffsLoading">
     Loading Season 7 playoffs...
   </p>
@@ -313,32 +373,47 @@
           <span class="playoff-format">BO1</span>
         </div>
 
-        <div
-  v-for="teamKey in ['team1', 'team2']"
-  :key="teamKey"
+        <template v-for="teamKey in ['team1', 'team2']" :key="teamKey">
+          <div v-if="teamKey === 'team2'" class="playoff-vs-row">
+            <span class="playoff-vs-line"></span>
+            <span class="playoff-vs">VS</span>
+            <span class="playoff-vs-line"></span>
+          </div>
+          <div
   class="playoff-team-row"
   :class="{
     'playoff-team-winner': match.winner === match[teamKey]
   }"
 >
-          <span class="playoff-team-name">
-            {{ match.team1 === 'TBD' || !season7Playoffs.unlocked
-              ? 'TBD'
-              : match[teamKey] }}
+          <span class="playoff-team-identity">
+            <span class="playoff-team-logo-wrap">
+              <span class="playoff-team-initials">
+                {{ playoffTeamInitials(match[teamKey]) }}
+              </span>
+              <img
+                v-if="match[teamKey + 'Logo']"
+                :src="match[teamKey + 'Logo']"
+                alt=""
+                class="playoff-team-logo"
+                @error="hidePosterLogo"
+              />
+            </span>
+            <span class="playoff-team-name">
+              {{ match[teamKey] || 'TBD' }}
+            </span>
           </span>
           <strong class="playoff-score">
             {{ match[teamKey === 'team1' ? 'score1' : 'score2'] ?? '0' }}
           </strong>
         </div>
+        </template>
 
-        <div class="playoff-route-note">
-          <span class="route-winner">
-            ✓ {{ match.winner || 'TBD' }} → TBD
+        <p v-if="match.schedule" class="playoff-schedule-line">
+          🗓 {{ formatPlayoffTime(match.schedule.matchDate) }}
+          <span v-if="match.schedule.assignedTo">
+            · {{ match.schedule.assignedTo }}
           </span>
-          <span class="route-loser">
-            ✕ TBD → ELIMINATED
-          </span>
-        </div>
+        </p>
       </article>
     </div>
 
@@ -356,30 +431,43 @@
           <span class="playoff-format">BO3</span>
         </div>
 
-        <div
+        <template v-for="teamKey in ['team1', 'team2']" :key="teamKey">
+          <div v-if="teamKey === 'team2'" class="playoff-vs-row">
+            <span class="playoff-vs-line"></span>
+            <span class="playoff-vs">VS</span>
+            <span class="playoff-vs-line"></span>
+          </div>
+          <div
   class="playoff-team-row"
-  :class="{ 'playoff-team-winner': match.winner === match.team1 }"
+  :class="{ 'playoff-team-winner': match.winner === match[teamKey] }"
 >
-  <span>{{ match.team1 }}</span>
-  <strong>{{ match.score1 }}</strong>
+  <span class="playoff-team-identity">
+    <span class="playoff-team-logo-wrap">
+      <span class="playoff-team-initials">
+        {{ playoffTeamInitials(match[teamKey]) }}
+      </span>
+      <img
+        v-if="match[teamKey + 'Logo']"
+        :src="match[teamKey + 'Logo']"
+        alt=""
+        class="playoff-team-logo"
+        @error="hidePosterLogo"
+      />
+    </span>
+    <span class="playoff-team-name">{{ match[teamKey] || 'TBD' }}</span>
+  </span>
+  <strong class="playoff-score">
+    {{ match[teamKey === 'team1' ? 'score1' : 'score2'] ?? 0 }}
+  </strong>
 </div>
+        </template>
 
-<div
-  class="playoff-team-row"
-  :class="{ 'playoff-team-winner': match.winner === match.team2 }"
->
-  <span>{{ match.team2 }}</span>
-  <strong>{{ match.score2 }}</strong>
-</div>
-
-        <div class="playoff-route-note">
-          <span class="route-winner">
-            ✓ {{ match.winner || 'TBD' }} → TBD
+        <p v-if="match.schedule" class="playoff-schedule-line">
+          🗓 {{ formatPlayoffTime(match.schedule.matchDate) }}
+          <span v-if="match.schedule.assignedTo">
+            · {{ match.schedule.assignedTo }}
           </span>
-          <span class="route-loser">
-            ✕ TBD → ELIMINATED
-          </span>
-        </div>
+        </p>
       </article>
     </div>
 
@@ -398,28 +486,45 @@
         </div>
 
         
-<div
-  v-for="teamKey in ['team1', 'team2']"
-  :key="teamKey"
+        <template v-for="teamKey in ['team1', 'team2']" :key="teamKey">
+          <div v-if="teamKey === 'team2'" class="playoff-vs-row">
+            <span class="playoff-vs-line"></span>
+            <span class="playoff-vs">VS</span>
+            <span class="playoff-vs-line"></span>
+          </div>
+          <div
   class="playoff-team-row"
   :class="{
     'playoff-team-winner': match.winner === match[teamKey]
   }"
 >
-  <span>{{ match[teamKey] || 'TBD' }}</span>
+  <span class="playoff-team-identity">
+    <span class="playoff-team-logo-wrap">
+      <span class="playoff-team-initials">
+        {{ playoffTeamInitials(match[teamKey]) }}
+      </span>
+      <img
+        v-if="match[teamKey + 'Logo']"
+        :src="match[teamKey + 'Logo']"
+        alt=""
+        class="playoff-team-logo"
+        @error="hidePosterLogo"
+      />
+    </span>
+    <span class="playoff-team-name">{{ match[teamKey] || 'TBD' }}</span>
+  </span>
   <strong>
     {{ match[teamKey === 'team1' ? 'score1' : 'score2'] ?? 0 }}
   </strong>
 </div>
+        </template>
 
-        <div class="playoff-route-note">
-          <span class="route-winner">
-            ✓ {{ match.winner || 'TBD' }} → GRAND FINAL
+        <p v-if="match.schedule" class="playoff-schedule-line">
+          🗓 {{ formatPlayoffTime(match.schedule.matchDate) }}
+          <span v-if="match.schedule.assignedTo">
+            · {{ match.schedule.assignedTo }}
           </span>
-          <span class="route-loser">
-            ✕ TBD → ELIMINATED
-          </span>
-        </div>
+        </p>
       </article>
     </div>
 
@@ -434,9 +539,13 @@
     <span class="playoff-format">BO7</span>
   </div>
 
-  <div
-    v-for="teamKey in ['team1', 'team2']"
-    :key="teamKey"
+  <template v-for="teamKey in ['team1', 'team2']" :key="teamKey">
+    <div v-if="teamKey === 'team2'" class="playoff-vs-row playoff-vs-row-final">
+      <span class="playoff-vs-line"></span>
+      <span class="playoff-vs">VS</span>
+      <span class="playoff-vs-line"></span>
+    </div>
+    <div
     class="final-team-row"
     :class="{
       'playoff-team-winner':
@@ -444,8 +553,22 @@
         season7Playoffs.grandFinal?.[teamKey]
     }"
   >
-    <span>
-      {{ season7Playoffs.grandFinal?.[teamKey] || 'TBD' }}
+    <span class="playoff-team-identity final-team-identity">
+      <span class="playoff-team-logo-wrap">
+        <span class="playoff-team-initials">
+          {{ playoffTeamInitials(season7Playoffs.grandFinal?.[teamKey]) }}
+        </span>
+        <img
+          v-if="season7Playoffs.grandFinal?.[teamKey + 'Logo']"
+          :src="season7Playoffs.grandFinal?.[teamKey + 'Logo']"
+          alt=""
+          class="playoff-team-logo"
+          @error="hidePosterLogo"
+        />
+      </span>
+      <span class="final-team-name">
+        {{ season7Playoffs.grandFinal?.[teamKey] || 'TBD' }}
+      </span>
     </span>
 
     <strong>
@@ -456,6 +579,17 @@
       }}
     </strong>
   </div>
+  </template>
+
+  <p
+    v-if="season7Playoffs.grandFinal?.schedule"
+    class="playoff-schedule-line"
+  >
+    🗓 {{ formatPlayoffTime(season7Playoffs.grandFinal.schedule.matchDate) }}
+    <span v-if="season7Playoffs.grandFinal.schedule.assignedTo">
+      · {{ season7Playoffs.grandFinal.schedule.assignedTo }}
+    </span>
+  </p>
 
   <div class="champion-panel">
     <span class="champion-trophy">♛</span>
@@ -1268,13 +1402,171 @@
         <span>{{ posterGeneratedAt }}</span>
       </div>
     </div>
+
+    <!-- Off-screen eliminators poster used only for JPG export -->
+    <div
+      v-if="playoffPosterMode"
+      ref="playoffPosterRef"
+      class="playoff-export-poster"
+      :class="{ 'is-single': playoffPosterMode !== 'all' }"
+    >
+      <div class="poster-top-accent"></div>
+
+      <header class="playoff-poster-header">
+        <div class="playoff-poster-brand">
+          <div class="playoff-poster-logo-frame">
+            <img
+              :src="posterLogo"
+              alt=""
+              class="poster-logo playoff-poster-logo"
+            />
+          </div>
+
+          <div class="poster-title-block">
+            <div class="poster-kicker">BATTLE OF SNIPERS</div>
+            <div class="poster-title">
+              SEASON 7 <span class="playoff-title-accent">PLAYOFFS</span>
+            </div>
+            <div class="poster-subtitle">{{ playoffPosterSubtitle }}</div>
+          </div>
+        </div>
+
+        <div class="playoff-poster-stamp">
+          <span class="playoff-stamp-label">OFFICIAL</span>
+          <span class="playoff-stamp-line"></span>
+          <span class="playoff-stamp-title">ELIMINATOR ROUND</span>
+          <span class="playoff-stamp-sub">
+            BEST OF 1 ·
+            {{ playoffPosterMatches.length }}
+            {{ playoffPosterMatches.length === 1 ? "MATCH" : "MATCHES" }}
+          </span>
+        </div>
+      </header>
+
+      <div class="playoff-poster-ribbon">
+        <span class="playoff-ribbon-main">
+          <i></i>
+          ELIMINATOR ROUND
+          <i></i>
+        </span>
+        <span class="playoff-ribbon-side">
+          WINNER ADVANCES TO SEMI FINALS
+        </span>
+      </div>
+
+      <div
+        class="playoff-poster-grid"
+        :class="{ 'is-single': playoffPosterMode !== 'all' }"
+      >
+        <article
+          v-for="match in playoffPosterMatches"
+          :key="match.match"
+          class="playoff-poster-match"
+        >
+          <div class="playoff-poster-card-head">
+            <span class="playoff-poster-match-no">{{ match.match }}</span>
+            <span class="playoff-poster-match-label">
+              ELIMINATOR {{ match.match.replace("E", "") }}
+            </span>
+            <span class="playoff-poster-bo">BO1</span>
+          </div>
+
+          <div class="playoff-poster-team-row">
+            <span class="playoff-poster-seed">
+              A{{ playoffSeedLabel(match.match, "A") }}
+            </span>
+
+            <span class="playoff-poster-logo-wrap">
+              <span class="playoff-poster-initials">
+                {{ playoffTeamInitials(match.team1) }}
+              </span>
+              <img
+                v-if="match.team1Logo"
+                :src="match.team1Logo"
+                alt=""
+                crossorigin="anonymous"
+                class="playoff-poster-logo"
+                @error="hidePosterLogo"
+              />
+            </span>
+
+            <span class="playoff-poster-name">{{ match.team1 }}</span>
+          </div>
+
+          <div class="playoff-poster-vs-row">
+            <span class="playoff-vs-line"></span>
+            <span class="playoff-poster-vs">VS</span>
+            <span class="playoff-vs-line"></span>
+          </div>
+
+          <div class="playoff-poster-team-row is-away">
+            <span class="playoff-poster-seed seed-b">
+              B{{ playoffSeedLabel(match.match, "B") }}
+            </span>
+
+            <span class="playoff-poster-logo-wrap">
+              <span class="playoff-poster-initials">
+                {{ playoffTeamInitials(match.team2) }}
+              </span>
+              <img
+                v-if="match.team2Logo"
+                :src="match.team2Logo"
+                alt=""
+                crossorigin="anonymous"
+                class="playoff-poster-logo"
+                @error="hidePosterLogo"
+              />
+            </span>
+
+            <span class="playoff-poster-name">{{ match.team2 }}</span>
+          </div>
+
+          <div class="playoff-poster-card-footer">
+            <span
+              v-if="match.schedule"
+              class="playoff-poster-when"
+            >
+              🗓 {{ formatPlayoffTime(match.schedule.matchDate) }}
+            </span>
+            <span v-else class="playoff-poster-when is-tbd">
+              Schedule to be announced
+            </span>
+
+            <span
+              v-if="match.schedule && match.schedule.assignedTo"
+              class="playoff-poster-host"
+            >
+              👤 {{ match.schedule.assignedTo }}
+            </span>
+            <span v-else class="playoff-poster-host is-tbd">
+              Coordinator TBD
+            </span>
+          </div>
+        </article>
+      </div>
+
+      <footer class="poster-footer playoff-poster-footer">
+        <div class="playoff-footer-brand">
+          <img :src="posterLogo" alt="" />
+          <span>BATTLE OF SNIPERS</span>
+        </div>
+        <span class="playoff-footer-center">
+          OFFICIAL PLAYOFF SCHEDULE · SEASON 7
+        </span>
+        <span class="playoff-footer-date">{{ posterGeneratedAt }}</span>
+      </footer>
+    </div>
   </div>
 </template>
 
 <script>
 import posterLogo from "./images/img1.png";
 
-const API_BASE_URL = "https://battle-of-snipers.onrender.com";
+const API_BASE_URL =
+  typeof window !== "undefined" &&
+  ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
+    ? "http://localhost:5000"
+    : "https://battle-of-snipers.onrender.com";
 export default {
   name: "LiveStandings",
 
@@ -1325,13 +1617,20 @@ export default {
 
 season7Playoffs: {
   unlocked: false,
+  groups: { A: [], B: [] },
+  schedules: [],
   eliminators: [],
   semiFinals: [],
   finals: [],
   grandFinal: null
 },
 season7PlayoffsLoading: false,
-season7PlayoffsError: ""
+season7PlayoffsError: "",
+playoffDownloadMenuOpen: false,
+playoffDownloadPreparing: false,
+playoffDownloadError: "",
+playoffPosterMode: "",
+playoffPosterMatches: []
     };
   },
 
@@ -1480,6 +1779,34 @@ season7PlayoffsError: ""
     return this.downloadPreparing || total === 0;
   },
 
+  playoffDownloadOptions() {
+    const eliminators = this.season7Playoffs.eliminators || [];
+
+    return [
+      {
+        match: "all",
+        label: "All Matches",
+        subtitle: eliminators.length
+          ? `${eliminators.length} eliminator matches · one image`
+          : "No eliminator matches yet",
+        disabled:
+          eliminators.length === 0 || this.playoffDownloadPreparing
+      },
+      ...eliminators.map(match => ({
+        match: match.match,
+        label: `Eliminator ${match.match.replace("E", "")}`,
+        subtitle: `${match.team1} vs ${match.team2}`,
+        disabled: this.playoffDownloadPreparing
+      }))
+    ];
+  },
+
+  playoffPosterSubtitle() {
+    return this.playoffPosterMode === "all"
+      ? "ALL ELIMINATOR MATCHUPS"
+      : `ELIMINATOR ${String(this.playoffPosterMode || "").replace("E", "")}`;
+  },
+
   posterGeneratedAt() {
     return new Date().toLocaleString("en-GB", {
       day: "2-digit",
@@ -1501,19 +1828,76 @@ season7PlayoffsError: ""
       this.downloadMenuOpen = false;
     },
 
-    handleDocumentClick(event) {
-      if (!this.downloadMenuOpen) return;
+    togglePlayoffDownloadMenu() {
+      this.playoffDownloadMenuOpen = !this.playoffDownloadMenuOpen;
+    },
 
-      const wrapper = this.$refs.downloadWrapper;
-      if (wrapper && !wrapper.contains(event.target)) {
-        this.downloadMenuOpen = false;
+    handleDocumentClick(event) {
+      if (this.downloadMenuOpen) {
+        const wrapper = this.$refs.downloadWrapper;
+        if (wrapper && !wrapper.contains(event.target)) {
+          this.downloadMenuOpen = false;
+        }
+      }
+
+      if (this.playoffDownloadMenuOpen) {
+        const wrapper = this.$refs.playoffDownloadWrapper;
+        if (wrapper && !wrapper.contains(event.target)) {
+          this.playoffDownloadMenuOpen = false;
+        }
       }
     },
 
     handleEscapeKey(event) {
-      if (event.key === "Escape" && this.downloadMenuOpen) {
+      if (event.key !== "Escape") return;
+
+      if (this.downloadMenuOpen) {
         this.downloadMenuOpen = false;
       }
+
+      if (this.playoffDownloadMenuOpen) {
+        this.playoffDownloadMenuOpen = false;
+      }
+    },
+
+    playoffMatchNumber(matchId) {
+      const parsed = parseInt(String(matchId || "").replace(/\D/g, ""), 10);
+      return Number.isNaN(parsed) || parsed < 1 ? 1 : parsed;
+    },
+
+    playoffSeedLabel(matchId, side) {
+      const number = this.playoffMatchNumber(matchId);
+
+      return side === "A" ? number : 9 - number;
+    },
+
+    playoffTeamInitials(name) {
+      if (!name) return "?";
+
+      return String(name)
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map(word => word.charAt(0).toUpperCase())
+        .join("");
+    },
+
+    hidePosterLogo(event) {
+      if (event && event.target) {
+        event.target.style.display = "none";
+      }
+    },
+
+    formatPlayoffTime(value) {
+      if (!value) return "";
+
+      return new Date(value).toLocaleString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
     },
 
     getPosterPlayed(team) {
@@ -1578,8 +1962,85 @@ season7PlayoffsError: ""
       }
     },
 
-    async waitForPosterImages() {
-      const poster = this.$refs.posterRef;
+    async selectPlayoffDownload(match) {
+      if (this.playoffDownloadPreparing) return;
+
+      const eliminators = this.season7Playoffs.eliminators || [];
+      const matches =
+        match === "all"
+          ? eliminators
+          : eliminators.filter(item => item.match === match);
+
+      if (!matches.length) return;
+
+      this.playoffDownloadMenuOpen = false;
+      this.playoffDownloadError = "";
+      this.playoffDownloadPreparing = true;
+      this.playoffPosterMode = match;
+      this.playoffPosterMatches = matches;
+
+      try {
+        await this.$nextTick();
+        await this.waitForPosterImages("playoffPosterRef");
+        await this.inlinePosterImages(this.$refs.playoffPosterRef);
+        const canvas = await this.capturePlayoffPoster();
+        await this.triggerPlayoffDownload(canvas, match);
+      } catch (error) {
+        console.error("Eliminators download failed:", error);
+        this.playoffDownloadError =
+          "Could not create the image. Please try again.";
+      } finally {
+        this.playoffDownloadPreparing = false;
+        this.playoffPosterMode = "";
+        this.playoffPosterMatches = [];
+      }
+    },
+
+    async inlinePosterImages(poster) {
+      if (!poster) return;
+
+      const images = Array.from(poster.querySelectorAll("img"));
+
+      await Promise.all(
+        images.map(async image => {
+          const source = image.currentSrc || image.src;
+
+          if (!source || source.startsWith("data:")) return;
+
+          try {
+            const response = await fetch(source, {
+              mode: "cors",
+              credentials: "omit",
+              cache: "force-cache"
+            });
+
+            if (!response.ok) return;
+
+            const blob = await response.blob();
+
+            const dataUrl = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = reject;
+              reader.readAsDataURL(blob);
+            });
+
+            if (!dataUrl) return;
+
+            await new Promise(resolve => {
+              image.onload = resolve;
+              image.onerror = resolve;
+              image.src = dataUrl;
+            });
+          } catch (error) {
+            // Keep the existing image source if it cannot be inlined.
+          }
+        })
+      );
+    },
+
+    async waitForPosterImages(refName = "posterRef") {
+      const poster = this.$refs[refName];
       if (!poster) return;
 
       const images = Array.from(poster.querySelectorAll("img"));
@@ -1609,11 +2070,24 @@ season7PlayoffsError: ""
         throw new Error("Poster element is not ready.");
       }
 
-      const { default: html2canvas } = await import("html2canvas");
-      const captureWidth = poster.offsetWidth;
-      const captureHeight = poster.offsetHeight;
+      return this.captureElement(poster);
+    },
 
-      return html2canvas(poster, {
+    async capturePlayoffPoster() {
+      const poster = this.$refs.playoffPosterRef;
+      if (!poster) {
+        throw new Error("Eliminators poster element is not ready.");
+      }
+
+      return this.captureElement(poster);
+    },
+
+    async captureElement(element) {
+      const { default: html2canvas } = await import("html2canvas");
+      const captureWidth = element.offsetWidth;
+      const captureHeight = element.offsetHeight;
+
+      return html2canvas(element, {
         backgroundColor: "#08080c",
         scale: 2,
         useCORS: true,
@@ -1650,6 +2124,32 @@ season7PlayoffsError: ""
       const link = document.createElement("a");
       link.href = url;
       link.download = this.getDownloadFilename(scope);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+
+    async triggerPlayoffDownload(canvas, match) {
+      const blob = await new Promise(resolve => {
+        canvas.toBlob(resolve, "image/jpeg", 0.95);
+      });
+
+      if (!blob) {
+        throw new Error("Could not convert the poster to JPG.");
+      }
+
+      const date = new Date().toISOString().slice(0, 10);
+      const suffix =
+        match === "all"
+          ? "All-Eliminators"
+          : `Eliminator-${String(match).replace("E", "")}`;
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Battle-of-Snipers-Season7-${suffix}-${date}.jpg`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -1725,7 +2225,7 @@ season7PlayoffsError: ""
       
       try {
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/standings/teams",
+          `${API_BASE_URL}/api/standings/teams`,
           {
             cache: "no-store"
           }
@@ -1755,7 +2255,7 @@ season7PlayoffsError: ""
       
       try {
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/standings/points",
+          `${API_BASE_URL}/api/standings/points`,
           { cache: "no-store" }
         );
         
@@ -1818,7 +2318,7 @@ season7PlayoffsError: ""
       
       try {
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/scheduled-matches/for-player",
+          `${API_BASE_URL}/api/scheduled-matches/for-player`,
           {
             method: "POST",
             headers: {
@@ -2028,7 +2528,7 @@ backFromPlayoffs() {
 
       try {
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/verify-ff-uid",
+          `${API_BASE_URL}/api/verify-ff-uid`,
           {
             method: "POST",
             headers: {
@@ -2108,6 +2608,10 @@ try {
       this.downloadMenuOpen = false;
       this.downloadError = "";
       this.downloadPosterGroups = [];
+      this.playoffDownloadMenuOpen = false;
+      this.playoffDownloadError = "";
+      this.playoffPosterMode = "";
+      this.playoffPosterMatches = [];
       this.scheduledMatches = [];
       this.scheduledMatchesLoading = false;
       this.scheduledMatchesError = "";
@@ -3055,6 +3559,77 @@ try {
   overflow-wrap: anywhere;
   font-size: 13px;
   font-weight: 700;
+}
+
+.playoff-team-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.final-team-row .playoff-team-identity > .final-team-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.playoff-team-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+}
+
+.playoff-team-initials {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffc85a;
+  background: #17131c;
+  border: 1px solid rgba(255, 191, 71, 0.35);
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.playoff-team-logo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  background: #0d0b10;
+  border: 1px solid rgba(255, 191, 71, 0.6);
+  border-radius: 50%;
+}
+
+.playoff-vs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.playoff-vs-row-final {
+  margin-top: 10px;
+}
+
+.playoff-vs {
+  flex: 0 0 auto;
+  color: #ffbd45;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1px;
 }
 
 .playoff-score,
@@ -4982,7 +5557,515 @@ try {
   letter-spacing: 1px;
 }
 
+/* ---------- Season 7 eliminators download ---------- */
+.playoff-download-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 0 0 24px;
+}
+
+.playoff-download-label {
+  color: #b9b9c4;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.playoff-download-wrapper,
+.playoff-download-toolbar .playoff-download-wrapper {
+  position: relative;
+}
+
+.playoff-download-wrapper .download-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 176, 0, 0.55);
+  border-radius: 10px;
+  background: #17171e;
+  color: #ffb000;
+  cursor: pointer;
+}
+
+.playoff-download-wrapper .download-trigger:hover:not(:disabled) {
+  background: #22222b;
+  border-color: #ffb000;
+}
+
+.playoff-download-wrapper .download-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.playoff-schedule-line {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed #3a3a46;
+  color: #ffd58a;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.3px;
+}
+
+/* ---------- Eliminators JPG poster ---------- */
+.playoff-export-poster {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: 2400px;
+  box-sizing: border-box;
+  padding: 62px 70px 52px;
+  background:
+    radial-gradient(circle at 10% 0%, rgba(255, 176, 0, 0.14), transparent 36%),
+    radial-gradient(circle at 100% 100%, rgba(255, 176, 0, 0.08), transparent 42%),
+    linear-gradient(155deg, #07070a 0%, #111119 48%, #07070a 100%);
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+  text-align: left;
+}
+
+.playoff-export-poster.is-single {
+  width: 1500px;
+}
+
+.playoff-export-poster .poster-top-accent {
+  height: 10px;
+  margin-bottom: 38px;
+}
+
+.playoff-poster-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 40px;
+  padding-bottom: 34px;
+  border-bottom: 2px solid rgba(255, 176, 0, 0.28);
+}
+
+.playoff-poster-brand {
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  min-width: 0;
+}
+
+.playoff-poster-logo-frame {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 190px;
+  height: 190px;
+  border: 2px solid rgba(255, 176, 0, 0.5);
+  border-radius: 28px;
+  background: linear-gradient(160deg, #1b1b24, #0c0c11);
+  box-shadow:
+    0 0 0 8px rgba(255, 176, 0, 0.06),
+    0 24px 50px rgba(0, 0, 0, 0.5);
+}
+
+.playoff-export-poster .poster-logo.playoff-poster-logo {
+  width: 150px;
+  height: 150px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  object-fit: contain;
+}
+
+.playoff-export-poster .poster-kicker {
+  font-size: 28px;
+  letter-spacing: 8px;
+}
+
+.playoff-export-poster .poster-title {
+  margin-top: 14px;
+  font-size: 84px;
+  letter-spacing: 0.5px;
+  line-height: 1;
+}
+
+.playoff-title-accent {
+  color: #ffb000;
+  text-shadow: 0 0 34px rgba(255, 176, 0, 0.35);
+}
+
+.playoff-export-poster .poster-subtitle {
+  margin-top: 18px;
+  color: #d8d8e2;
+  font-size: 28px;
+  letter-spacing: 5px;
+}
+
+.playoff-poster-stamp {
+  flex: 0 0 auto;
+  width: 330px;
+  padding: 28px 30px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 176, 0, 0.45);
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(255, 176, 0, 0.13), rgba(255, 176, 0, 0.02));
+  text-align: center;
+}
+
+.playoff-stamp-label {
+  display: block;
+  color: #ffb000;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 5px;
+}
+
+.playoff-stamp-line {
+  display: block;
+  width: 64px;
+  height: 2px;
+  margin: 14px auto;
+  background: rgba(255, 176, 0, 0.55);
+}
+
+.playoff-stamp-title {
+  display: block;
+  color: #fff;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.playoff-stamp-sub {
+  display: block;
+  margin-top: 10px;
+  color: #b9b9c4;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.playoff-poster-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  margin: 30px 0 34px;
+  padding: 18px 26px;
+  border: 1px solid rgba(255, 176, 0, 0.25);
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(255, 176, 0, 0.16), rgba(255, 176, 0, 0.02));
+}
+
+.playoff-ribbon-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: #ffb000;
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 4px;
+}
+
+.playoff-ribbon-main i {
+  width: 40px;
+  height: 2px;
+  background: #ffb000;
+}
+
+.playoff-ribbon-side {
+  color: #cfcfd8;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+.playoff-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+}
+
+.playoff-poster-grid.is-single {
+  grid-template-columns: 1fr;
+}
+
+.playoff-poster-match {
+  position: relative;
+  overflow: hidden;
+  padding: 0 34px 30px;
+  border: 1px solid #34343f;
+  border-top: 5px solid #ffb000;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #15151d 0%, #0e0e13 100%);
+  box-shadow: 0 24px 55px rgba(0, 0, 0, 0.45);
+}
+
+.playoff-poster-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 -34px 26px;
+  padding: 20px 34px;
+  border-bottom: 1px solid #34343f;
+  background: rgba(255, 176, 0, 0.06);
+}
+
+.playoff-poster-match-no {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 10px;
+  background: #ffb000;
+  color: #15120a;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.playoff-poster-match-label {
+  flex: 1;
+  color: #fff;
+  font-size: 23px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.playoff-poster-bo {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 176, 0, 0.5);
+  border-radius: 7px;
+  color: #ffd58a;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+.playoff-poster-team-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 20px;
+  border: 1px solid #2c2c36;
+  border-radius: 14px;
+  background: #1a1a22;
+}
+
+.playoff-poster-team-row.is-away {
+  background: #191921;
+}
+
+.playoff-poster-seed {
+  flex: 0 0 auto;
+  min-width: 54px;
+  padding: 10px 0;
+  border-radius: 8px;
+  background: #ffb000;
+  color: #15120a;
+  font-size: 16px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.5px;
+}
+
+.playoff-poster-seed.seed-b {
+  border: 1px solid rgba(255, 176, 0, 0.4);
+  background: #2b2b36;
+  color: #ffd58a;
+}
+
+.playoff-poster-logo-wrap {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  overflow: hidden;
+  border: 3px solid rgba(255, 176, 0, 0.75);
+  border-radius: 50%;
+  background: #0b0b10;
+  box-shadow: 0 0 0 5px rgba(255, 176, 0, 0.08);
+}
+
+.playoff-poster-logo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.playoff-poster-initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #ffb000;
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.playoff-poster-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #f7f7fa;
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1.12;
+  letter-spacing: 0.4px;
+}
+
+.playoff-poster-vs-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 20px 0;
+}
+
+.playoff-vs-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #3a3a46, transparent);
+}
+
+.playoff-poster-vs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 176, 0, 0.6);
+  border-radius: 50%;
+  background: #1b1710;
+  color: #ffb000;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+.playoff-poster-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px dashed #3a3a46;
+}
+
+.playoff-poster-when {
+  color: #ffd58a;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.playoff-poster-host {
+  color: #a7a7b4;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.playoff-poster-when.is-tbd,
+.playoff-poster-host.is-tbd {
+  color: #7b7b88;
+}
+
+.playoff-export-poster .poster-footer.playoff-poster-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 40px;
+  padding-top: 26px;
+  border-top: 2px solid rgba(255, 176, 0, 0.28);
+  color: #8f8f9c;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+}
+
+.playoff-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #ffb000;
+}
+
+.playoff-footer-brand img {
+  width: 34px;
+  height: 34px;
+  padding: 3px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 176, 0, 0.4);
+  border-radius: 8px;
+  background: #0e0e13;
+  object-fit: contain;
+}
+
+.playoff-footer-center {
+  color: #a9a9b5;
+}
+
+.playoff-footer-date {
+  color: #8f8f9c;
+}
+
+/* Single-match poster gets a larger, showcase layout */
+.playoff-export-poster.is-single .playoff-poster-match {
+  padding-bottom: 36px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-team-row {
+  gap: 24px;
+  padding: 24px 28px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-seed {
+  min-width: 64px;
+  font-size: 18px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-logo-wrap {
+  width: 118px;
+  height: 118px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-initials {
+  font-size: 30px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-name {
+  font-size: 40px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-when {
+  font-size: 22px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-host {
+  font-size: 18px;
+}
+
 @media (max-width: 600px) {
+  .playoff-download-toolbar {
+    justify-content: center;
+  }
+
   .points-toolbar {
     justify-content: center;
     box-sizing: border-box;

@@ -393,6 +393,300 @@
 </section>
 
 
+<!-- SEASON 7 PLAYOFF SCHEDULE CARD -->
+<section v-if="!registrationOpen && tournamentStarted && playoffBracket.unlocked" class="table-card playoff-schedule-card">
+  <div class="playoff-schedule-head">
+    <div class="playoff-schedule-heading">
+      <span class="playoff-schedule-eyebrow">SEASON 7 · KNOCKOUT STAGE</span>
+      <h2>Playoff Match Schedule</h2>
+      <p>Set the date, time and coordinator for every playoff matchup.</p>
+    </div>
+
+    <div class="playoff-schedule-head-actions">
+      <span class="playoff-schedule-count">
+        <strong>{{ playoffSchedules.length }}</strong>
+        {{ playoffSchedules.length === 1 ? "match" : "matches" }} scheduled
+      </span>
+      <button type="button" class="secondary-btn" @click="loadAdminPlayoffs">
+        REFRESH BRACKET
+      </button>
+    </div>
+  </div>
+
+  <div class="playoff-schedule-body">
+    <p v-if="playoffScheduleError" class="error-message">{{ playoffScheduleError }}</p>
+    <p v-if="playoffScheduleMessage" class="success-message">{{ playoffScheduleMessage }}</p>
+
+    <div class="playoff-schedule-layout">
+      <form class="playoff-schedule-form" @submit.prevent="savePlayoffSchedule">
+        <div class="playoff-field">
+          <label for="playoffScheduleStage">Stage</label>
+          <select
+            id="playoffScheduleStage"
+            v-model="playoffScheduleStage"
+            :disabled="Boolean(playoffScheduleEditingId)"
+            @change="resetPlayoffScheduleSelection"
+          >
+            <option value="eliminators">Eliminators (BO1)</option>
+            <option value="semiFinals">Semi Finals (BO3)</option>
+            <option value="finals">Finals (BO5)</option>
+            <option value="grandFinal">Grand Final (BO7)</option>
+          </select>
+        </div>
+
+        <div class="playoff-field">
+          <label for="playoffScheduleMatch">Match</label>
+          <select id="playoffScheduleMatch" v-model="playoffScheduleMatch" :disabled="Boolean(playoffScheduleEditingId)" required>
+            <option value="" disabled>Select Match</option>
+            <option
+              v-for="match in playoffScheduleMatches"
+              :key="match.match"
+              :value="match.match"
+            >
+              {{ match.match }} - {{ match.team1 }} vs {{ match.team2 }}
+            </option>
+          </select>
+          <p
+            v-if="!playoffScheduleMatches.length"
+            class="playoff-schedule-hint"
+          >
+            All matches in this stage are already scheduled. Use EDIT SCHEDULES
+            to change one.
+          </p>
+        </div>
+
+        <div class="playoff-field">
+          <label for="playoffScheduleDate">Match Date</label>
+          <input
+            id="playoffScheduleDate"
+            v-model="playoffScheduleDate"
+            type="date"
+            :min="playoffScheduleDateMin"
+            required
+          />
+        </div>
+
+        <div class="playoff-field">
+          <label for="playoffScheduleTime">Match Time</label>
+          <input
+            id="playoffScheduleTime"
+            v-model="playoffScheduleTime"
+            type="time"
+            :min="playoffScheduleTimeMin"
+            :class="{ 'is-conflict': Boolean(playoffScheduleConflict) }"
+            required
+          />
+        </div>
+
+        <p
+          v-if="playoffScheduleConflict"
+          class="error-message playoff-schedule-inline-error"
+        >
+          Another match is already scheduled at this date and time:
+          {{
+            playoffMatchLabel(
+              playoffScheduleConflict.stage,
+              playoffScheduleConflict.match
+            )
+          }}.
+        </p>
+
+        <div class="playoff-field playoff-field-wide">
+          <label for="playoffScheduleAssignedTo">Assigned To</label>
+          <input
+            id="playoffScheduleAssignedTo"
+            v-model.trim="playoffScheduleAssignedTo"
+            type="text"
+            placeholder="Enter admin / coordinator name"
+            required
+          />
+        </div>
+
+        <p v-if="playoffScheduleEditingId" class="playoff-schedule-hint">
+          Editing the saved schedule for <strong>{{ playoffScheduleMatch }}</strong>.
+          Save changes to update the date, time or coordinator.
+        </p>
+
+        <div class="playoff-schedule-actions">
+          <button
+            type="button"
+            class="secondary-btn playoff-open-list-btn"
+            @click="showPlayoffSchedules = true"
+          >
+            EDIT SCHEDULES
+            <span v-if="playoffSchedules.length" class="playoff-btn-count">
+              {{ playoffSchedules.length }}
+            </span>
+          </button>
+
+          <button
+            v-if="playoffScheduleEditingId"
+            type="button"
+            class="secondary-btn"
+            @click="cancelPlayoffScheduleEdit"
+          >
+            CANCEL EDIT
+          </button>
+
+          <button
+            type="submit"
+            class="primary-btn playoff-submit-btn"
+            :disabled="playoffScheduleSaving || !playoffScheduleCanSubmit"
+          >
+            {{
+              playoffScheduleSaving
+                ? "SAVING..."
+                : playoffScheduleEditingId
+                  ? "SAVE CHANGES"
+                  : "SCHEDULE MATCH"
+            }}
+          </button>
+        </div>
+      </form>
+
+      <aside
+        class="playoff-schedule-preview"
+        :class="{ 'is-empty': !playoffScheduleSelectedMatch }"
+      >
+        <template v-if="playoffScheduleSelectedMatch">
+          <div class="playoff-preview-top">
+            <span class="playoff-preview-stage">
+              {{ playoffStageLabel(playoffScheduleStage) }}
+            </span>
+            <span class="playoff-preview-bo">
+              BEST OF {{ playoffScheduleBestOf }}
+            </span>
+          </div>
+
+          <div class="playoff-preview-matchup">
+            <div class="playoff-preview-team">
+              <img
+                v-if="playoffScheduleSelectedMatch.team1Logo"
+                :src="playoffScheduleSelectedMatch.team1Logo"
+                alt=""
+                class="playoff-preview-logo"
+              />
+              <span v-else class="playoff-preview-logo is-fallback">
+                {{ playoffTeamInitials(playoffScheduleSelectedMatch.team1) }}
+              </span>
+              <span class="playoff-preview-name">
+                {{ playoffScheduleSelectedMatch.team1 }}
+              </span>
+            </div>
+
+            <span class="playoff-preview-vs">VS</span>
+
+            <div class="playoff-preview-team">
+              <img
+                v-if="playoffScheduleSelectedMatch.team2Logo"
+                :src="playoffScheduleSelectedMatch.team2Logo"
+                alt=""
+                class="playoff-preview-logo"
+              />
+              <span v-else class="playoff-preview-logo is-fallback">
+                {{ playoffTeamInitials(playoffScheduleSelectedMatch.team2) }}
+              </span>
+              <span class="playoff-preview-name">
+                {{ playoffScheduleSelectedMatch.team2 }}
+              </span>
+            </div>
+          </div>
+
+          <div class="playoff-preview-status">
+            <span v-if="playoffScheduleExisting" class="is-scheduled">
+              ● Scheduled
+            </span>
+            <span v-else class="is-pending">● Not scheduled</span>
+            <span v-if="playoffScheduleExisting" class="playoff-preview-date">
+              {{ formatPlayoffSchedule(playoffScheduleExisting.matchDate) }}
+            </span>
+          </div>
+        </template>
+
+        <template v-else>
+          <span class="playoff-preview-placeholder">⌁</span>
+          <p>Select a stage and match to preview the matchup.</p>
+        </template>
+      </aside>
+    </div>
+  </div>
+
+  <div
+    v-if="showPlayoffSchedules"
+    class="scheduled-matches-overlay"
+    @click.self="showPlayoffSchedules = false"
+  >
+    <section
+      class="scheduled-matches-panel playoff-schedules-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="playoffSchedulesTitle"
+    >
+      <div class="scheduled-matches-panel-header">
+        <div class="scheduled-matches-title">
+          <span class="scheduled-matches-eyebrow">PLAYOFF CONTROL</span>
+          <h3 id="playoffSchedulesTitle">Playoff Match Schedules</h3>
+          <p>Edit the date, time or coordinator of any saved playoff match.</p>
+        </div>
+        <button
+          type="button"
+          class="close-scheduled-matches-btn"
+          @click="showPlayoffSchedules = false"
+        >
+          CLOSE
+        </button>
+      </div>
+
+      <p v-if="playoffScheduleError" class="error-message">
+        {{ playoffScheduleError }}
+      </p>
+
+      <div v-if="playoffSchedules.length === 0" class="scheduled-match-empty">
+        No playoff matches scheduled yet.
+      </div>
+
+      <div v-else class="scheduled-match-list">
+        <div
+          v-for="schedule in sortedPlayoffSchedules"
+          :key="schedule._id"
+          class="scheduled-match-item playoff-schedule-item"
+        >
+          <div class="playoff-schedule-item-top">
+            <span class="playoff-schedule-item-stage">
+              {{ playoffStageLabel(schedule.stage) }}
+            </span>
+            <span class="playoff-schedule-item-id">{{ schedule.match }}</span>
+          </div>
+
+          <h4>{{ playoffMatchLabel(schedule.stage, schedule.match) }}</h4>
+
+          <div class="playoff-schedule-item-meta">
+            <span>🗓 {{ formatPlayoffSchedule(schedule.matchDate) }}</span>
+            <span>👤 {{ schedule.assignedTo }}</span>
+          </div>
+
+          <div class="scheduled-match-actions">
+            <button
+              type="button"
+              class="edit-match-btn"
+              @click="editPlayoffSchedule(schedule)"
+            >
+              EDIT
+            </button>
+            <button
+              type="button"
+              class="delete-match-btn"
+              @click="deletePlayoffSchedule(schedule)"
+            >
+              DELETE
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
 <section v-if="!registrationOpen && tournamentStarted && playoffBracket.unlocked" class="table-card match-entry-card">
   <div class="table-heading">
     <div>
@@ -809,6 +1103,12 @@
 <script>
 import adminLogo from "./images/img1.png";
 
+const API_BASE_URL =
+  typeof window !== "undefined" &&
+  ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
+    ? "http://localhost:5000"
+    : "https://battle-of-snipers.onrender.com";
+
 export default {
   name: "TournamentAdmin",
 
@@ -877,6 +1177,17 @@ export default {
       playoffWinnerId: "",
       playoffLoserId: "",
       playoffLoserRounds: null,
+      playoffSchedules: [],
+      playoffScheduleStage: "eliminators",
+      playoffScheduleMatch: "",
+      playoffScheduleDate: "",
+      playoffScheduleTime: "",
+      playoffScheduleAssignedTo: "",
+      playoffScheduleEditingId: "",
+      playoffScheduleSaving: false,
+      playoffScheduleError: "",
+      playoffScheduleMessage: "",
+      showPlayoffSchedules: false,
       scheduleGroup: "A",
       scheduleTeam1: "",
       scheduleTeam2: "",
@@ -1004,6 +1315,149 @@ adminPlayoffTeams() {
     .filter(Boolean);
 },
 
+playoffScheduleMatches() {
+  const matches =
+    this.playoffScheduleStage === "grandFinal"
+      ? (this.playoffBracket.grandFinal ? [this.playoffBracket.grandFinal] : [])
+      : (Array.isArray(this.playoffBracket[this.playoffScheduleStage])
+          ? this.playoffBracket[this.playoffScheduleStage]
+          : []);
+
+  // Already scheduled matches are edited from the EDIT SCHEDULES panel,
+  // so they should not be offered again in the "new schedule" dropdown.
+  return matches.filter(match => {
+    const existing = this.playoffSchedules.find(
+      schedule =>
+        schedule.stage === this.playoffScheduleStage &&
+        schedule.match === match.match
+    );
+
+    if (!existing) return true;
+
+    return Boolean(
+      this.playoffScheduleEditingId &&
+        String(existing._id) === String(this.playoffScheduleEditingId)
+    );
+  });
+},
+
+playoffScheduleBestOf() {
+  return {
+    eliminators: 1,
+    semiFinals: 3,
+    finals: 5,
+    grandFinal: 7
+  }[this.playoffScheduleStage] || 1;
+},
+
+playoffScheduleSelectedMatch() {
+  return (
+    this.playoffScheduleMatches.find(
+      item => item.match === this.playoffScheduleMatch
+    ) || null
+  );
+},
+
+playoffScheduleExisting() {
+  return (
+    this.playoffSchedules.find(
+      schedule =>
+        schedule.stage === this.playoffScheduleStage &&
+        schedule.match === this.playoffScheduleMatch
+    ) || null
+  );
+},
+
+playoffScheduleCanSubmit() {
+  return Boolean(
+    this.playoffScheduleStage &&
+    this.playoffScheduleMatch &&
+    this.playoffScheduleDate &&
+    this.playoffScheduleTime &&
+    this.playoffScheduleAssignedTo.trim() &&
+    !this.playoffScheduleConflict
+  );
+},
+
+playoffScheduleDateMin() {
+  return this.toDateInputValue(new Date());
+},
+
+playoffScheduleTimeMin() {
+  if (this.playoffScheduleDate !== this.playoffScheduleDateMin) {
+    return "";
+  }
+
+  const now = new Date();
+
+  return this.toTimeInputValue(now);
+},
+
+playoffScheduleConflict() {
+  if (!this.playoffScheduleDate || !this.playoffScheduleTime) {
+    return null;
+  }
+
+  const selected = new Date(
+    `${this.playoffScheduleDate}T${this.playoffScheduleTime}`
+  );
+
+  if (Number.isNaN(selected.getTime())) {
+    return null;
+  }
+
+  const selectedMinute = Math.floor(selected.getTime() / 60000);
+
+  return (
+    this.playoffSchedules.find(schedule => {
+      if (
+        this.playoffScheduleEditingId &&
+        String(schedule._id) === String(this.playoffScheduleEditingId)
+      ) {
+        return false;
+      }
+
+      // In create mode an existing schedule for the same match is updated,
+      // so it should not count as a conflict with itself.
+      if (
+        !this.playoffScheduleEditingId &&
+        schedule.stage === this.playoffScheduleStage &&
+        schedule.match === this.playoffScheduleMatch
+      ) {
+        return false;
+      }
+
+      const when = new Date(schedule.matchDate);
+
+      if (Number.isNaN(when.getTime())) {
+        return false;
+      }
+
+      return Math.floor(when.getTime() / 60000) === selectedMinute;
+    }) || null
+  );
+},
+
+sortedPlayoffSchedules() {
+  const stageOrder = {
+    eliminators: 0,
+    semiFinals: 1,
+    finals: 2,
+    grandFinal: 3
+  };
+
+  return [...this.playoffSchedules].sort((a, b) => {
+    const stageDiff =
+      (stageOrder[a.stage] ?? 9) - (stageOrder[b.stage] ?? 9);
+
+    if (stageDiff) return stageDiff;
+
+    return String(a.match).localeCompare(String(b.match), undefined, {
+      numeric: true
+    });
+  });
+},
+
 playoffNextGame() {
   return (this.adminSelectedPlayoffMatch?.games?.length || 0) + 1;
 },
@@ -1117,6 +1571,21 @@ beforeUnmount() {
 },
 
   methods: {
+    async readJsonResponse(response) {
+      const text = await response.text();
+
+      if (!text) return {};
+
+      try {
+        return JSON.parse(text);
+      } catch (error) {
+        throw new Error(
+          `The server returned an unexpected response (HTTP ${response.status}). ` +
+            "Please make sure the latest backend is running or has been deployed."
+        );
+      }
+    },
+
     isScheduleOpponentDisabled(opponentId) {
   if (String(opponentId) === String(this.scheduleTeam1)) {
     return true;
@@ -1299,7 +1768,7 @@ async saveScheduledMatchEdits() {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/scheduled-matches/${this.editingScheduledMatchId}`,
+      `${API_BASE_URL}/api/admin/scheduled-matches/${this.editingScheduledMatchId}`,
       {
         method: "PUT",
         headers: {
@@ -1366,7 +1835,7 @@ async saveCompletedMatchEdits() {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/scheduled-matches/${this.editingCompletedMatchId}/teams`,
+      `${API_BASE_URL}/api/admin/scheduled-matches/${this.editingCompletedMatchId}/teams`,
       {
         method: "PUT",
         headers: {
@@ -1416,7 +1885,7 @@ async deleteScheduledMatch(match) {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/scheduled-matches/${match._id}`,
+      `${API_BASE_URL}/api/admin/scheduled-matches/${match._id}`,
       {
         method: "DELETE",
         headers: {
@@ -1450,7 +1919,7 @@ async deleteScheduledMatch(match) {
     async loadScheduledMatches() {
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/admin/scheduled-matches",
+      `${API_BASE_URL}/api/admin/scheduled-matches`,
       {
         method: "GET",
         headers: {
@@ -1529,7 +1998,7 @@ this.scheduleSaving = true;
 
 try {
   const response = await fetch(
-    "https://battle-of-snipers.onrender.com/api/admin/scheduled-matches",
+    `${API_BASE_URL}/api/admin/scheduled-matches`,
     {
       method: "POST",
       headers: {
@@ -1580,7 +2049,7 @@ try {
 
       try {
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/admin/login",
+          `${API_BASE_URL}/api/admin/login`,
           {
             method: "POST",
             headers: {
@@ -1620,7 +2089,7 @@ try {
 
       try {
         const response = await fetch(
-          "https://battle-of-snipers.onrender.com/api/admin/registrations",
+          `${API_BASE_URL}/api/admin/registrations`,
           {
             headers: {
               Authorization: "Bearer " + this.token
@@ -1659,7 +2128,7 @@ async loadTournamentMode() {
 
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/tournament-mode"
+      `${API_BASE_URL}/api/tournament-mode`
     );
 
     const data = await response.json();
@@ -1709,7 +2178,7 @@ async setTournamentMode(mode) {
 
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/admin/tournament-mode",
+      `${API_BASE_URL}/api/admin/tournament-mode`,
       {
         method: "PUT",
         headers: {
@@ -1776,7 +2245,7 @@ if (
 
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/admin/tournament-mode",
+      `${API_BASE_URL}/api/admin/tournament-mode`,
       {
         method: "PUT",
         headers: {
@@ -1839,7 +2308,7 @@ async saveTeamGroup(registration, selectedGroup) {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/registrations/${encodeURIComponent(registration._id)}/group`,
+      `${API_BASE_URL}/api/admin/registrations/${encodeURIComponent(registration._id)}/group`,
       {
         method: "PUT",
         headers: {
@@ -1930,7 +2399,7 @@ async saveRegistrationEdits() {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/registrations/${encodeURIComponent(this.editingRegistrationId)}`,
+      `${API_BASE_URL}/api/admin/registrations/${encodeURIComponent(this.editingRegistrationId)}`,
       {
         method: "PUT",
         headers: {
@@ -1992,17 +2461,20 @@ async loadAdminPlayoffs() {
 
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/season7/playoffs",
+      `${API_BASE_URL}/api/season7/playoffs`,
       { cache: "no-store" }
     );
 
-    const data = await response.json();
+    const data = await this.readJsonResponse(response);
 
     if (!response.ok) {
       throw new Error(data.message || "Could not load playoffs.");
     }
 
     this.playoffBracket = data;
+    this.playoffSchedules = Array.isArray(data.schedules)
+      ? data.schedules
+      : [];
   } catch (error) {
     this.playoffError = error.message;
   } finally {
@@ -2023,6 +2495,241 @@ resetPlayoffGameSelection() {
   this.playoffMessage = "";
 },
 
+resetPlayoffScheduleSelection() {
+  this.playoffScheduleMatch = "";
+  this.playoffScheduleEditingId = "";
+  this.playoffScheduleError = "";
+  this.playoffScheduleMessage = "";
+},
+
+playoffTeamInitials(name) {
+  if (!name) return "?";
+
+  return String(name)
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(word => word.charAt(0).toUpperCase())
+    .join("");
+},
+
+playoffStageLabel(stage) {
+  return {
+    eliminators: "Eliminators",
+    semiFinals: "Semi Finals",
+    finals: "Finals",
+    grandFinal: "Grand Final"
+  }[stage] || stage;
+},
+
+playoffMatchLabel(stage, match) {
+  const source =
+    stage === "grandFinal"
+      ? (this.playoffBracket.grandFinal ? [this.playoffBracket.grandFinal] : [])
+      : (this.playoffBracket[stage] || []);
+
+  const item = source.find(entry => entry.match === match);
+
+  return item ? `${item.team1} vs ${item.team2}` : match;
+},
+
+formatPlayoffSchedule(value) {
+  if (!value) return "";
+
+  return new Date(value).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+},
+
+toDateInputValue(date) {
+  const pad = number => String(number).padStart(2, "0");
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+},
+
+toTimeInputValue(date) {
+  const pad = number => String(number).padStart(2, "0");
+
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+},
+
+editPlayoffSchedule(schedule) {
+  const date = new Date(schedule.matchDate);
+
+  this.playoffScheduleStage = schedule.stage;
+  this.playoffScheduleMatch = schedule.match;
+  this.playoffScheduleDate = this.toDateInputValue(date);
+  this.playoffScheduleTime = this.toTimeInputValue(date);
+  this.playoffScheduleAssignedTo = schedule.assignedTo || "";
+  this.playoffScheduleEditingId = String(schedule._id);
+  this.showPlayoffSchedules = false;
+  this.playoffScheduleError = "";
+  this.playoffScheduleMessage = "";
+},
+
+cancelPlayoffScheduleEdit() {
+  this.playoffScheduleEditingId = "";
+  this.playoffScheduleDate = "";
+  this.playoffScheduleTime = "";
+  this.playoffScheduleAssignedTo = "";
+  this.playoffScheduleError = "";
+  this.playoffScheduleMessage = "";
+},
+
+async savePlayoffSchedule() {
+  if (this.playoffScheduleSaving) return;
+
+  this.playoffScheduleError = "";
+  this.playoffScheduleMessage = "";
+
+  if (!this.playoffScheduleMatch) {
+    this.playoffScheduleError = "Please select a playoff match.";
+    return;
+  }
+
+  if (!this.playoffScheduleDate || !this.playoffScheduleTime) {
+    this.playoffScheduleError = "Please select the match date and time.";
+    return;
+  }
+
+  if (!this.playoffScheduleAssignedTo.trim()) {
+    this.playoffScheduleError = "Please enter the assigned person's name.";
+    return;
+  }
+
+  if (this.playoffScheduleConflict) {
+    this.playoffScheduleError =
+      "Another match is already scheduled at this date and time: " +
+      this.playoffMatchLabel(
+        this.playoffScheduleConflict.stage,
+        this.playoffScheduleConflict.match
+      ) +
+      ".";
+    return;
+  }
+
+  const matchDateTime = new Date(
+    `${this.playoffScheduleDate}T${this.playoffScheduleTime}`
+  );
+
+  if (
+    Number.isNaN(matchDateTime.getTime()) ||
+    matchDateTime.getTime() <= Date.now()
+  ) {
+    this.playoffScheduleError = "Please select a future date and time.";
+    return;
+  }
+
+  this.playoffScheduleSaving = true;
+
+  try {
+    const editingId = this.playoffScheduleEditingId;
+    const url = editingId
+      ? `${API_BASE_URL}/api/admin/season7/playoffs/schedule/${editingId}`
+      : `${API_BASE_URL}/api/admin/season7/playoffs/schedule`;
+
+    const payload = editingId
+      ? {
+          matchDate: matchDateTime.toISOString(),
+          assignedTo: this.playoffScheduleAssignedTo.trim()
+        }
+      : {
+          stage: this.playoffScheduleStage,
+          match: this.playoffScheduleMatch,
+          matchDate: matchDateTime.toISOString(),
+          assignedTo: this.playoffScheduleAssignedTo.trim()
+        };
+
+    const response = await fetch(url, {
+      method: editingId ? "PUT" : "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + this.token
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await this.readJsonResponse(response);
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        this.logout();
+        this.errorMessage = data.message || "Please log in again.";
+        return;
+      }
+
+      throw new Error(data.message || "Could not save the playoff schedule.");
+    }
+
+    this.playoffScheduleMessage =
+      data.message || "Playoff schedule saved successfully.";
+
+    this.playoffScheduleEditingId = "";
+    this.playoffScheduleMatch = "";
+    this.playoffScheduleDate = "";
+    this.playoffScheduleTime = "";
+    this.playoffScheduleAssignedTo = "";
+
+    await this.loadAdminPlayoffs();
+  } catch (error) {
+    this.playoffScheduleError = error.message;
+  } finally {
+    this.playoffScheduleSaving = false;
+  }
+},
+
+async deletePlayoffSchedule(schedule) {
+  if (
+    !window.confirm(
+      `Delete the ${schedule.match} playoff schedule?`
+    )
+  ) {
+    return;
+  }
+
+  this.playoffScheduleError = "";
+  this.playoffScheduleMessage = "";
+
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/api/admin/season7/playoffs/schedule/${schedule._id}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: "Bearer " + this.token
+        }
+      }
+    );
+
+    const data = await this.readJsonResponse(response);
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        this.logout();
+        this.errorMessage = data.message || "Please log in again.";
+        return;
+      }
+
+      throw new Error(data.message || "Could not delete the playoff schedule.");
+    }
+
+    if (String(this.playoffScheduleEditingId) === String(schedule._id)) {
+      this.cancelPlayoffScheduleEdit();
+    }
+
+    this.playoffScheduleMessage =
+      data.message || "Playoff schedule deleted successfully.";
+
+    await this.loadAdminPlayoffs();
+  } catch (error) {
+    this.playoffScheduleError = error.message;
+  }
+},
+
 async savePlayoffResult() {
   if (this.playoffSaving || !this.playoffCanSubmit) return;
 
@@ -2032,7 +2739,7 @@ async savePlayoffResult() {
 
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/admin/season7/playoffs/result",
+      `${API_BASE_URL}/api/admin/season7/playoffs/result`,
       {
         method: "POST",
         headers: {
@@ -2050,7 +2757,7 @@ async savePlayoffResult() {
       }
     );
 
-    const data = await response.json();
+    const data = await this.readJsonResponse(response);
 
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
@@ -2100,7 +2807,7 @@ async saveMatch() {
 
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/admin/standings/match",
+      `${API_BASE_URL}/api/admin/standings/match`,
       {
         method: "POST",
         headers: {
@@ -2166,7 +2873,7 @@ async saveTieBreaker() {
 
   try {
     const response = await fetch(
-      "https://battle-of-snipers.onrender.com/api/admin/standings/tie-breaker",
+      `${API_BASE_URL}/api/admin/standings/tie-breaker`,
       {
         method: "POST",
         headers: {
@@ -2224,7 +2931,7 @@ async loadLatestEntries() {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/standings/${this.latestEntriesGroup}/history?limit=20`,
+      `${API_BASE_URL}/api/admin/standings/${this.latestEntriesGroup}/history?limit=20`,
       {
         headers: {
           Authorization: "Bearer " + this.token
@@ -2276,7 +2983,7 @@ async deleteLatestEntry(entry) {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/standings/${this.latestEntriesGroup}/history/${entry._id}`,
+      `${API_BASE_URL}/api/admin/standings/${this.latestEntriesGroup}/history/${entry._id}`,
       {
         method: "DELETE",
         headers: {
@@ -2320,7 +3027,7 @@ async deleteRegistration(registration) {
 
   try {
     const response = await fetch(
-      `https://battle-of-snipers.onrender.com/api/admin/registrations/${encodeURIComponent(registration._id)}`,
+      `${API_BASE_URL}/api/admin/registrations/${encodeURIComponent(registration._id)}`,
       {
         method: "DELETE",
         headers: {
@@ -2766,6 +3473,558 @@ async deleteRegistration(registration) {
     grid-column: 1;
     justify-self: stretch;
     width: 100%;
+  }
+}
+
+/* ---------- Season 7 playoff schedule card ---------- */
+.playoff-schedule-card {
+  position: relative;
+  border-color: #3a3323;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(240, 202, 106, 0.08), transparent 55%),
+    rgba(15, 17, 23, 0.98);
+}
+
+.playoff-schedule-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #f0ca6a 20%,
+    #ffe6a3 50%,
+    #f0ca6a 80%,
+    transparent
+  );
+}
+
+.playoff-schedule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 28px 26px 22px;
+  border-bottom: 1px solid #2b2a25;
+}
+
+.playoff-schedule-heading {
+  min-width: 0;
+}
+
+.playoff-schedule-eyebrow {
+  display: block;
+  margin-bottom: 9px;
+  color: #f0ca6a;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2.4px;
+}
+
+.playoff-schedule-heading h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  letter-spacing: 0.3px;
+}
+
+.playoff-schedule-heading p {
+  margin: 0;
+  color: #9296a0;
+  font-size: 12.5px;
+}
+
+.playoff-schedule-head-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+}
+
+.playoff-schedule-count {
+  padding: 6px 12px;
+  border: 1px solid #4a3f27;
+  border-radius: 999px;
+  background: #1b1812;
+  color: #d7d3c7;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.playoff-schedule-count strong {
+  color: #f0ca6a;
+  font-size: 13px;
+}
+
+.playoff-schedule-head-actions .secondary-btn {
+  margin: 0;
+}
+
+.playoff-schedule-body {
+  padding: 24px 26px 28px;
+}
+
+.playoff-schedule-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  margin-top: 18px;
+}
+
+.playoff-schedule-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 18px;
+  min-width: 0;
+}
+
+.playoff-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.playoff-field-wide {
+  grid-column: 1 / -1;
+}
+
+.playoff-schedule-inline-error {
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+}
+
+.playoff-field input.is-conflict {
+  border-color: #ff5c5c;
+  box-shadow: 0 0 0 1px rgba(255, 92, 92, 0.25);
+}
+
+.playoff-field label {
+  color: #c9ccd5;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.playoff-field select,
+.playoff-field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid #363a44;
+  border-radius: 9px;
+  outline: none;
+  background: #090b10;
+  color: #fff;
+  font-size: 13px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.playoff-field select:hover,
+.playoff-field input:hover {
+  border-color: #4b4f5b;
+}
+
+.playoff-field select:focus,
+.playoff-field input:focus {
+  border-color: #f0ca6a;
+  box-shadow: 0 0 0 3px rgba(240, 202, 106, 0.12);
+}
+
+.playoff-field select:disabled {
+  color: #b9bcc6;
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.playoff-field input[type="date"],
+.playoff-field input[type="time"] {
+  color-scheme: dark;
+  accent-color: #f0ca6a;
+}
+
+.playoff-field input[type="date"]::-webkit-calendar-picker-indicator,
+.playoff-field input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: brightness(0) invert(1);
+  cursor: pointer;
+  opacity: 0.9;
+}
+
+.playoff-schedule-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid #f0ca6a;
+  border-radius: 0 8px 8px 0;
+  background: #1a1710;
+  color: #d8d2c0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.playoff-schedule-hint strong {
+  color: #f0ca6a;
+}
+
+.playoff-schedule-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.playoff-schedule-actions .primary-btn,
+.playoff-schedule-actions .secondary-btn {
+  margin: 0;
+}
+
+.playoff-schedule-actions .playoff-submit-btn {
+  margin-left: auto;
+}
+
+.playoff-open-list-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.playoff-btn-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #f0ca6a;
+  color: #16130c;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.playoff-schedule-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
+  padding: 22px;
+  border: 1px solid #33343d;
+  border-radius: 14px;
+  background: linear-gradient(150deg, #191a22, #101117);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.playoff-schedule-preview.is-empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 230px;
+  color: #7f8390;
+  text-align: center;
+}
+
+.playoff-preview-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border: 1px solid #3f3a2b;
+  border-radius: 50%;
+  background: #1a1812;
+  color: #f0ca6a;
+  font-size: 26px;
+}
+
+.playoff-schedule-preview.is-empty p {
+  max-width: 240px;
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.playoff-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.playoff-preview-stage {
+  color: #f0ca6a;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+}
+
+.playoff-preview-bo {
+  padding: 5px 9px;
+  border: 1px solid #4a3f27;
+  border-radius: 6px;
+  background: #211c12;
+  color: #e6c979;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.playoff-preview-matchup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 12px;
+}
+
+.playoff-preview-team {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 12px;
+  border: 1px solid #2c2f38;
+  border-radius: 10px;
+  background: #14151b;
+  text-align: center;
+}
+
+.playoff-preview-logo {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  box-sizing: border-box;
+  object-fit: cover;
+  border: 2px solid #f0ca6a;
+  border-radius: 50%;
+  background: #090b10;
+}
+
+.playoff-preview-logo.is-fallback {
+  color: #f0ca6a;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.playoff-preview-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #f4f4f7;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.playoff-preview-vs {
+  align-self: center;
+  color: #8c8f9a;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.playoff-preview-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed #34363f;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.playoff-preview-status .is-scheduled {
+  color: #6ee7a0;
+}
+
+.playoff-preview-status .is-pending {
+  color: #f0a3a3;
+}
+
+.playoff-preview-date {
+  color: #a7aab4;
+  font-weight: 600;
+}
+
+.scheduled-matches-overlay .playoff-schedule-item {
+  padding-top: 16px;
+}
+
+.playoff-schedule-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.playoff-schedule-item-stage {
+  color: #f0ca6a;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.playoff-schedule-item-id {
+  padding: 3px 8px;
+  border: 1px solid #3b3424;
+  border-radius: 6px;
+  background: #1c1811;
+  color: #d9c68a;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.scheduled-matches-overlay .playoff-schedule-item h4 {
+  margin: 0;
+  color: #f5f5f8;
+  font-size: 15px;
+}
+
+.playoff-schedule-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 9px;
+  color: #aeb1bb;
+  font-size: 12px;
+}
+
+/* Playoff schedules overlay: wider panel, two-column card grid */
+.scheduled-matches-overlay .playoff-schedules-panel {
+  width: min(1120px, 100%);
+  max-height: min(88vh, 860px);
+  border-color: rgba(240, 202, 106, 0.32);
+  background:
+    radial-gradient(120% 120% at 100% 0%, rgba(240, 202, 106, 0.07), transparent 55%),
+    #0f1015;
+}
+
+.scheduled-matches-overlay .playoff-schedules-panel .scheduled-match-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 20px 0 4px;
+}
+
+.scheduled-matches-overlay .playoff-schedules-panel .playoff-schedule-item {
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  border-color: #34302a;
+}
+
+.scheduled-matches-overlay .playoff-schedules-panel .playoff-schedule-item h4 {
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.scheduled-matches-overlay .playoff-schedules-panel .scheduled-match-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.scheduled-matches-overlay .playoff-schedules-panel .edit-match-btn,
+.scheduled-matches-overlay .playoff-schedules-panel .delete-match-btn {
+  flex: 1;
+  margin: 0;
+  padding: 9px 14px;
+  font-size: 11px;
+  text-align: center;
+}
+
+@media (max-width: 1000px) {
+  .scheduled-matches-overlay .playoff-schedules-panel .scheduled-match-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1100px) {
+  .playoff-schedule-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .playoff-schedule-preview {
+    min-height: 0;
+    padding: 18px;
+  }
+
+  .playoff-preview-name {
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+
+  .playoff-preview-status {
+    margin-top: 14px;
+    padding-top: 12px;
+  }
+}
+
+@media (max-width: 460px) {
+  .playoff-preview-matchup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .playoff-preview-vs {
+    padding: 2px 0;
+    text-align: center;
+  }
+}
+
+@media (max-width: 700px) {
+  .playoff-schedule-head {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 22px 18px 18px;
+  }
+
+  .playoff-schedule-head-actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  .playoff-schedule-body {
+    padding: 18px;
+  }
+
+  .playoff-schedule-form {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .playoff-field-wide,
+  .playoff-schedule-actions,
+  .playoff-schedule-hint {
+    grid-column: auto;
+  }
+
+  .playoff-schedule-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .playoff-schedule-actions .playoff-submit-btn {
+    margin-left: 0;
   }
 }
 
