@@ -399,7 +399,7 @@
     <div class="playoff-schedule-heading">
       <span class="playoff-schedule-eyebrow">SEASON 7 · KNOCKOUT STAGE</span>
       <h2>Playoff Match Schedule</h2>
-      <p>Set the date, time and coordinator for every playoff matchup.</p>
+      <p>Set the date, time, map and coordinator for every playoff matchup.</p>
     </div>
 
     <div class="playoff-schedule-head-actions">
@@ -467,6 +467,20 @@
         </div>
 
         <div class="playoff-field">
+          <label for="playoffScheduleMap">Map</label>
+          <select id="playoffScheduleMap" v-model="playoffScheduleMap" required>
+            <option value="" disabled>Select Map</option>
+            <option
+              v-for="map in playoffMapOptions"
+              :key="map"
+              :value="map"
+            >
+              {{ map }}
+            </option>
+          </select>
+        </div>
+
+        <div class="playoff-field">
           <label for="playoffScheduleTime">Match Time</label>
           <input
             id="playoffScheduleTime"
@@ -504,7 +518,7 @@
 
         <p v-if="playoffScheduleEditingId" class="playoff-schedule-hint">
           Editing the saved schedule for <strong>{{ playoffScheduleMatch }}</strong>.
-          Save changes to update the date, time or coordinator.
+          Save changes to update the date, time, map or coordinator.
         </p>
 
         <div class="playoff-schedule-actions">
@@ -600,6 +614,12 @@
             <span v-if="playoffScheduleExisting" class="playoff-preview-date">
               {{ formatPlayoffSchedule(playoffScheduleExisting.matchDate) }}
             </span>
+            <span
+              v-if="playoffScheduleExisting && playoffScheduleExisting.map"
+              class="playoff-preview-map"
+            >
+              🗺 {{ playoffScheduleExisting.map }}
+            </span>
           </div>
         </template>
 
@@ -626,7 +646,7 @@
         <div class="scheduled-matches-title">
           <span class="scheduled-matches-eyebrow">PLAYOFF CONTROL</span>
           <h3 id="playoffSchedulesTitle">Playoff Match Schedules</h3>
-          <p>Edit the date, time or coordinator of any saved playoff match.</p>
+          <p>Edit the date, time, map or coordinator of any saved playoff match.</p>
         </div>
         <button
           type="button"
@@ -663,6 +683,7 @@
           <div class="playoff-schedule-item-meta">
             <span>🗓 {{ formatPlayoffSchedule(schedule.matchDate) }}</span>
             <span>👤 {{ schedule.assignedTo }}</span>
+            <span v-if="schedule.map">🗺 {{ schedule.map }}</span>
           </div>
 
           <div class="scheduled-match-actions">
@@ -1182,6 +1203,7 @@ export default {
       playoffScheduleMatch: "",
       playoffScheduleDate: "",
       playoffScheduleTime: "",
+      playoffScheduleMap: "",
       playoffScheduleAssignedTo: "",
       playoffScheduleEditingId: "",
       playoffScheduleSaving: false,
@@ -1350,6 +1372,10 @@ playoffScheduleBestOf() {
   }[this.playoffScheduleStage] || 1;
 },
 
+playoffMapOptions() {
+  return ["Bermuda", "Purgatory", "Kalahari", "Nexterra", "Alpine"];
+},
+
 playoffScheduleSelectedMatch() {
   return (
     this.playoffScheduleMatches.find(
@@ -1374,6 +1400,7 @@ playoffScheduleCanSubmit() {
     this.playoffScheduleMatch &&
     this.playoffScheduleDate &&
     this.playoffScheduleTime &&
+    this.playoffScheduleMap &&
     this.playoffScheduleAssignedTo.trim() &&
     !this.playoffScheduleConflict
   );
@@ -2497,6 +2524,7 @@ resetPlayoffGameSelection() {
 
 resetPlayoffScheduleSelection() {
   this.playoffScheduleMatch = "";
+  this.playoffScheduleMap = "";
   this.playoffScheduleEditingId = "";
   this.playoffScheduleError = "";
   this.playoffScheduleMessage = "";
@@ -2564,6 +2592,7 @@ editPlayoffSchedule(schedule) {
   this.playoffScheduleMatch = schedule.match;
   this.playoffScheduleDate = this.toDateInputValue(date);
   this.playoffScheduleTime = this.toTimeInputValue(date);
+  this.playoffScheduleMap = schedule.map || "";
   this.playoffScheduleAssignedTo = schedule.assignedTo || "";
   this.playoffScheduleEditingId = String(schedule._id);
   this.showPlayoffSchedules = false;
@@ -2575,6 +2604,7 @@ cancelPlayoffScheduleEdit() {
   this.playoffScheduleEditingId = "";
   this.playoffScheduleDate = "";
   this.playoffScheduleTime = "";
+  this.playoffScheduleMap = "";
   this.playoffScheduleAssignedTo = "";
   this.playoffScheduleError = "";
   this.playoffScheduleMessage = "";
@@ -2598,6 +2628,11 @@ async savePlayoffSchedule() {
 
   if (!this.playoffScheduleAssignedTo.trim()) {
     this.playoffScheduleError = "Please enter the assigned person's name.";
+    return;
+  }
+
+  if (!this.playoffScheduleMap) {
+    this.playoffScheduleError = "Please select a map.";
     return;
   }
 
@@ -2635,12 +2670,14 @@ async savePlayoffSchedule() {
     const payload = editingId
       ? {
           matchDate: matchDateTime.toISOString(),
+          map: this.playoffScheduleMap,
           assignedTo: this.playoffScheduleAssignedTo.trim()
         }
       : {
           stage: this.playoffScheduleStage,
           match: this.playoffScheduleMatch,
           matchDate: matchDateTime.toISOString(),
+          map: this.playoffScheduleMap,
           assignedTo: this.playoffScheduleAssignedTo.trim()
         };
 
@@ -2672,6 +2709,7 @@ async savePlayoffSchedule() {
     this.playoffScheduleMatch = "";
     this.playoffScheduleDate = "";
     this.playoffScheduleTime = "";
+    this.playoffScheduleMap = "";
     this.playoffScheduleAssignedTo = "";
 
     await this.loadAdminPlayoffs();
@@ -3859,6 +3897,11 @@ async deleteRegistration(registration) {
 .playoff-preview-date {
   color: #a7aab4;
   font-weight: 600;
+}
+
+.playoff-preview-map {
+  color: #8ecdf7;
+  font-weight: 700;
 }
 
 .scheduled-matches-overlay .playoff-schedule-item {

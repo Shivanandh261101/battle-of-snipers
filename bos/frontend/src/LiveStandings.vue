@@ -140,6 +140,7 @@
 
 </div>
               <p class="scheduled-match-assigned"> Assigned to: {{ match.assignedTo }} </p>
+              <p v-if="match.map" class="scheduled-match-map"> 🗺 Map: {{ match.map }} </p>
             </div>
           </div>
         </div>
@@ -473,6 +474,9 @@
           <span v-if="match.schedule.assignedTo">
             · {{ match.schedule.assignedTo }}
           </span>
+          <span v-if="match.schedule.map">
+            · 🗺 {{ match.schedule.map }}
+          </span>
         </p>
       </article>
     </div>
@@ -526,6 +530,9 @@
           🗓 {{ formatPlayoffTime(match.schedule.matchDate) }}
           <span v-if="match.schedule.assignedTo">
             · {{ match.schedule.assignedTo }}
+          </span>
+          <span v-if="match.schedule.map">
+            · 🗺 {{ match.schedule.map }}
           </span>
         </p>
       </article>
@@ -583,6 +590,9 @@
           🗓 {{ formatPlayoffTime(match.schedule.matchDate) }}
           <span v-if="match.schedule.assignedTo">
             · {{ match.schedule.assignedTo }}
+          </span>
+          <span v-if="match.schedule.map">
+            · 🗺 {{ match.schedule.map }}
           </span>
         </p>
       </article>
@@ -648,6 +658,9 @@
     🗓 {{ formatPlayoffTime(season7Playoffs.grandFinal.schedule.matchDate) }}
     <span v-if="season7Playoffs.grandFinal.schedule.assignedTo">
       · {{ season7Playoffs.grandFinal.schedule.assignedTo }}
+    </span>
+    <span v-if="season7Playoffs.grandFinal.schedule.map">
+      · 🗺 {{ season7Playoffs.grandFinal.schedule.map }}
     </span>
   </p>
 
@@ -3392,6 +3405,13 @@ try {
   margin: 0;
   color: #b8c0ce;
   font-size: 13px;
+}
+
+.scheduled-match-map {
+  margin: 4px 0 0;
+  color: #8ecdf7;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .scheduled-matches-section p {

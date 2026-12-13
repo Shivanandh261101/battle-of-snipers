@@ -281,6 +281,7 @@ try {
           team2Logo: match.team2Logo,
           matchDate: match.schedule.matchDate,
           assignedTo: match.schedule.assignedTo,
+          map: match.schedule.map || null,
           result: match.winnerId
             ? {
                 type: "playoff",
@@ -1874,6 +1875,14 @@ const PLAYOFF_MATCH_IDS = {
   grandFinal: ["Grand Final"]
 };
 
+const PLAYOFF_MAPS = [
+  "Bermuda",
+  "Purgatory",
+  "Kalahari",
+  "Nexterra",
+  "Alpine"
+];
+
 function getScheduleMinute(value) {
   const date = new Date(value);
 
@@ -2542,7 +2551,7 @@ app.post(
   verifyAdmin,
   async (req, res) => {
     try {
-      const { stage, match, matchDate, assignedTo } = req.body || {};
+      const { stage, match, matchDate, assignedTo, map } = req.body || {};
 
       if (!PLAYOFF_MATCH_IDS[stage] || !PLAYOFF_MATCH_IDS[stage].includes(match)) {
         return res.status(400).json({
@@ -2553,6 +2562,12 @@ app.post(
       if (!assignedTo || !assignedTo.trim()) {
         return res.status(400).json({
           message: "Assigned To is required."
+        });
+      }
+
+      if (!PLAYOFF_MAPS.includes(map)) {
+        return res.status(400).json({
+          message: "Select a valid map."
         });
       }
 
@@ -2644,6 +2659,7 @@ app.post(
       if (existing) {
         existing.matchDate = scheduledDate;
         existing.assignedTo = trimmedAssignedTo;
+        existing.map = map;
         existing.updatedAt = new Date();
 
         season.playoffs.schedules = schedules;
@@ -2663,6 +2679,7 @@ app.post(
         match,
         matchDate: scheduledDate,
         assignedTo: trimmedAssignedTo,
+        map,
         createdAt: new Date(),
         updatedAt: new Date()
       });
@@ -2693,7 +2710,7 @@ app.put(
   async (req, res) => {
     try {
       const { id } = req.params;
-      const { matchDate, assignedTo } = req.body || {};
+      const { matchDate, assignedTo, map } = req.body || {};
 
       if (!mongoose.isValidObjectId(id)) {
         return res.status(400).json({ message: "Invalid schedule ID." });
@@ -2701,6 +2718,10 @@ app.put(
 
       if (!assignedTo || !assignedTo.trim()) {
         return res.status(400).json({ message: "Assigned To is required." });
+      }
+
+      if (!PLAYOFF_MAPS.includes(map)) {
+        return res.status(400).json({ message: "Select a valid map." });
       }
 
       const scheduledDate = new Date(matchDate);
@@ -2752,6 +2773,7 @@ app.put(
 
       schedule.matchDate = scheduledDate;
       schedule.assignedTo = assignedTo.trim();
+      schedule.map = map;
       schedule.updatedAt = new Date();
 
       season.playoffs.schedules = schedules;
