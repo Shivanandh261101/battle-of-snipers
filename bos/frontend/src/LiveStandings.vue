@@ -1612,6 +1612,16 @@
             </span>
 
             <span
+              v-if="match.schedule && match.schedule.map"
+              class="playoff-poster-map"
+            >
+              🗺 {{ match.schedule.map }}
+            </span>
+            <span v-else class="playoff-poster-map is-tbd">
+              Map TBD
+            </span>
+
+            <span
               v-if="match.schedule && match.schedule.assignedTo"
               class="playoff-poster-host"
             >
@@ -6311,7 +6321,15 @@ try {
   font-weight: 700;
 }
 
+.playoff-poster-map {
+  color: #8ecdf7;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
 .playoff-poster-when.is-tbd,
+.playoff-poster-map.is-tbd,
 .playoff-poster-host.is-tbd {
   color: #7b7b88;
 }
@@ -6390,6 +6408,10 @@ try {
 
 .playoff-export-poster.is-single .playoff-poster-host {
   font-size: 18px;
+}
+
+.playoff-export-poster.is-single .playoff-poster-map {
+  font-size: 20px;
 }
 
 @media (max-width: 600px) {
