@@ -140,7 +140,18 @@
 
 </div>
               <p class="scheduled-match-assigned"> Assigned to: {{ match.assignedTo }} </p>
-              <p v-if="match.map" class="scheduled-match-map"> 🗺 Map: {{ match.map }} </p>
+              <div
+  v-if="match.maps?.length || match.map"
+  class="scheduled-match-map"
+>
+  🗺 Maps:
+  <span v-if="match.maps?.length">
+    {{ match.maps.join(" → ") }}
+  </span>
+  <span v-else>
+    {{ match.map }}
+  </span>
+</div>
             </div>
           </div>
         </div>
@@ -413,7 +424,6 @@
   </p>
 
   <template v-else>
-
     <div v-if="!season7Playoffs.unlocked" class="playoff-match">
       <h3>LEAGUE STAGE IN PROGRESS</h3>
       <p>All 26 teams must complete their required league matches.</p>
@@ -422,7 +432,6 @@
 
     <!-- ELIMINATORS -->
     <h3 class="playoff-stage-heading">ELIMINATORS</h3>
-
     <div class="season7-match-grid">
       <article
         v-for="match in season7Playoffs.eliminators"
@@ -483,7 +492,6 @@
 
     <!-- SEMI FINALS -->
     <h3 class="playoff-stage-heading">SEMI FINALS</h3>
-
     <div class="season7-match-grid">
       <article
         v-for="match in season7Playoffs.semiFinals"
@@ -531,16 +539,18 @@
           <span v-if="match.schedule.assignedTo">
             · {{ match.schedule.assignedTo }}
           </span>
-          <span v-if="match.schedule.map">
-            · 🗺 {{ match.schedule.map }}
-          </span>
+          <span v-if="match.schedule.maps?.length">
+  · 🗺 {{ match.schedule.maps.join(" → ") }}
+</span>
+<span v-else-if="match.schedule.map">
+  · 🗺 {{ match.schedule.map }}
+</span>
         </p>
       </article>
     </div>
 
     <!-- FINALS -->
     <h3 class="playoff-stage-heading">FINALS</h3>
-
     <div class="season7-match-grid">
       <article
         v-for="match in season7Playoffs.finals"
@@ -551,7 +561,6 @@
           <span>{{ match.match }}</span>
           <span class="playoff-format">BO5</span>
         </div>
-
         
         <template v-for="teamKey in ['team1', 'team2']" :key="teamKey">
           <div v-if="teamKey === 'team2'" class="playoff-vs-row">
@@ -591,19 +600,19 @@
           <span v-if="match.schedule.assignedTo">
             · {{ match.schedule.assignedTo }}
           </span>
-          <span v-if="match.schedule.map">
-            · 🗺 {{ match.schedule.map }}
-          </span>
+          <span v-if="match.schedule.maps?.length">
+  · 🗺 {{ match.schedule.maps.join(" → ") }}
+</span>
+<span v-else-if="match.schedule.map">
+  · 🗺 {{ match.schedule.map }}
+</span>
         </p>
       </article>
     </div>
 
     <!-- GRAND FINAL -->
     <h3 class="playoff-stage-heading">GRAND FINAL</h3>
-
-<!-- SEASON 7 GRAND FINAL -->
-<article class="playoff-match grand-final-card">
-
+    <article class="playoff-match grand-final-card">
   <div class="playoff-card-heading grand-final-heading">
     <span>Grand Final</span>
     <span class="playoff-format">BO7</span>
@@ -659,9 +668,12 @@
     <span v-if="season7Playoffs.grandFinal.schedule.assignedTo">
       · {{ season7Playoffs.grandFinal.schedule.assignedTo }}
     </span>
-    <span v-if="season7Playoffs.grandFinal.schedule.map">
-      · 🗺 {{ season7Playoffs.grandFinal.schedule.map }}
-    </span>
+    <span v-if="season7Playoffs.grandFinal.schedule.maps?.length">
+  · 🗺 {{ season7Playoffs.grandFinal.schedule.maps.join(" → ") }}
+</span>
+<span v-else-if="season7Playoffs.grandFinal.schedule.map">
+  · 🗺 {{ season7Playoffs.grandFinal.schedule.map }}
+</span>
   </p>
 
   <div class="champion-panel">
@@ -1611,11 +1623,8 @@
               Schedule to be announced
             </span>
 
-            <span
-              v-if="match.schedule && match.schedule.map"
-              class="playoff-poster-map"
-            >
-              🗺 {{ match.schedule.map }}
+            <span v-if="match.schedule && (match.schedule.maps?.length || match.schedule.map)" class="playoff-poster-map"> 
+              🗺 {{match.schedule.maps?.length ? match.schedule.maps.join(" → ") : match.schedule.map}}
             </span>
             <span v-else class="playoff-poster-map is-tbd">
               Map TBD

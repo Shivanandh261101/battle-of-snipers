@@ -466,19 +466,35 @@
           />
         </div>
 
-        <div class="playoff-field">
-          <label for="playoffScheduleMap">Map</label>
-          <select id="playoffScheduleMap" v-model="playoffScheduleMap" required>
-            <option value="" disabled>Select Map</option>
-            <option
-              v-for="map in playoffMapOptions"
-              :key="map"
-              :value="map"
-            >
-              {{ map }}
-            </option>
-          </select>
-        </div>
+        <div class="playoff-field playoff-field-wide">
+  <label>Maps (BEST OF {{ playoffScheduleBestOf }})</label>
+
+  <div
+    v-for="gameNumber in playoffScheduleMapSlots"
+    :key="gameNumber"
+    class="playoff-map-row"
+  >
+    <label :for="'playoffMap' + gameNumber">
+      Game {{ gameNumber }}
+    </label>
+
+    <select
+      :id="'playoffMap' + gameNumber"
+      v-model="playoffScheduleMaps[gameNumber - 1]"
+      required
+    >
+      <option value="" disabled>Select Map</option>
+
+      <option
+        v-for="map in playoffMapOptions"
+        :key="map"
+        :value="map"
+      >
+        {{ map }}
+      </option>
+    </select>
+  </div>
+</div>
 
         <div class="playoff-field">
           <label for="playoffScheduleTime">Match Time</label>
@@ -614,12 +630,14 @@
             <span v-if="playoffScheduleExisting" class="playoff-preview-date">
               {{ formatPlayoffSchedule(playoffScheduleExisting.matchDate) }}
             </span>
-            <span
-              v-if="playoffScheduleExisting && playoffScheduleExisting.map"
-              class="playoff-preview-map"
-            >
-              🗺 {{ playoffScheduleExisting.map }}
-            </span>
+            <div class="playoff-preview-map">
+  <div
+    v-for="(map, index) in playoffScheduleMaps"
+    :key="index"
+  >
+    Game {{ index + 1 }}: {{ map || "Not selected" }}
+  </div>
+</div>
           </div>
         </template>
 
@@ -683,7 +701,12 @@
           <div class="playoff-schedule-item-meta">
             <span>🗓 {{ formatPlayoffSchedule(schedule.matchDate) }}</span>
             <span>👤 {{ schedule.assignedTo }}</span>
-            <span v-if="schedule.map">🗺 {{ schedule.map }}</span>
+            <span v-if="schedule.maps && schedule.maps.length">
+  🗺 {{ schedule.maps.join(" → ") }}
+</span>
+<span v-else-if="schedule.map">
+  🗺 {{ schedule.map }}
+</span>
           </div>
 
           <div class="scheduled-match-actions">
@@ -1203,7 +1226,7 @@ export default {
       playoffScheduleMatch: "",
       playoffScheduleDate: "",
       playoffScheduleTime: "",
-      playoffScheduleMap: "",
+      playoffScheduleMaps: [],
       playoffScheduleAssignedTo: "",
       playoffScheduleEditingId: "",
       playoffScheduleSaving: false,
@@ -1373,7 +1396,14 @@ playoffScheduleBestOf() {
 },
 
 playoffMapOptions() {
-  return ["Bermuda", "Purgatory", "Kalahari", "Nexterra", "Alpine"];
+  return ["Bermuda", "Purgatory", "Kalahari", "Nexterra"];
+},
+
+playoffScheduleMapSlots() {
+  return Array.from(
+    { length: this.playoffScheduleBestOf },
+    (_, index) => index + 1
+  );
 },
 
 playoffScheduleSelectedMatch() {
@@ -1400,7 +1430,8 @@ playoffScheduleCanSubmit() {
     this.playoffScheduleMatch &&
     this.playoffScheduleDate &&
     this.playoffScheduleTime &&
-    this.playoffScheduleMap &&
+    this.playoffScheduleMaps.length === this.playoffScheduleBestOf &&
+    this.playoffScheduleMaps.every(map => this.playoffMapOptions.includes(map)) &&
     this.playoffScheduleAssignedTo.trim() &&
     !this.playoffScheduleConflict
   );
@@ -2524,7 +2555,7 @@ resetPlayoffGameSelection() {
 
 resetPlayoffScheduleSelection() {
   this.playoffScheduleMatch = "";
-  this.playoffScheduleMap = "";
+  this.playoffScheduleMaps = [];
   this.playoffScheduleEditingId = "";
   this.playoffScheduleError = "";
   this.playoffScheduleMessage = "";
@@ -2587,12 +2618,11 @@ toTimeInputValue(date) {
 
 editPlayoffSchedule(schedule) {
   const date = new Date(schedule.matchDate);
-
   this.playoffScheduleStage = schedule.stage;
   this.playoffScheduleMatch = schedule.match;
   this.playoffScheduleDate = this.toDateInputValue(date);
   this.playoffScheduleTime = this.toTimeInputValue(date);
-  this.playoffScheduleMap = schedule.map || "";
+  this.playoffScheduleMaps = Array.isArray(schedule.maps) ? [...schedule.maps] : schedule.map ? [schedule.map] : [];
   this.playoffScheduleAssignedTo = schedule.assignedTo || "";
   this.playoffScheduleEditingId = String(schedule._id);
   this.showPlayoffSchedules = false;
@@ -2604,7 +2634,7 @@ cancelPlayoffScheduleEdit() {
   this.playoffScheduleEditingId = "";
   this.playoffScheduleDate = "";
   this.playoffScheduleTime = "";
-  this.playoffScheduleMap = "";
+  this.playoffScheduleMaps = [];
   this.playoffScheduleAssignedTo = "";
   this.playoffScheduleError = "";
   this.playoffScheduleMessage = "";
@@ -2631,8 +2661,8 @@ async savePlayoffSchedule() {
     return;
   }
 
-  if (!this.playoffScheduleMap) {
-    this.playoffScheduleError = "Please select a map.";
+  if (this.playoffScheduleMaps.length !== this.playoffScheduleBestOf || !this.playoffScheduleMaps.every(map => this.playoffMapOptions.includes(map))) {
+    this.playoffScheduleError = "Please select a map for every game.";
     return;
   }
 
@@ -2670,14 +2700,14 @@ async savePlayoffSchedule() {
     const payload = editingId
       ? {
           matchDate: matchDateTime.toISOString(),
-          map: this.playoffScheduleMap,
+          maps: this.playoffScheduleMaps,
           assignedTo: this.playoffScheduleAssignedTo.trim()
         }
       : {
           stage: this.playoffScheduleStage,
           match: this.playoffScheduleMatch,
           matchDate: matchDateTime.toISOString(),
-          map: this.playoffScheduleMap,
+          maps: this.playoffScheduleMaps,
           assignedTo: this.playoffScheduleAssignedTo.trim()
         };
 
@@ -2709,7 +2739,7 @@ async savePlayoffSchedule() {
     this.playoffScheduleMatch = "";
     this.playoffScheduleDate = "";
     this.playoffScheduleTime = "";
-    this.playoffScheduleMap = "";
+    this.playoffScheduleMaps = [];
     this.playoffScheduleAssignedTo = "";
 
     await this.loadAdminPlayoffs();
