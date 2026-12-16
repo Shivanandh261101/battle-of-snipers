@@ -68,7 +68,7 @@
             {{ activeMatchTab === 'upcoming' ? 'No upcoming matches.' : 'No past matches.' }}
           </p>
           <div v-else-if="filteredScheduledMatches.length" class="scheduled-matches-list">
-            <div v-for="match in filteredScheduledMatches" :key="match._id" class="scheduled-match-card">
+            <div v-for="match in filteredScheduledMatches" :key="match._id" class="scheduled-match-card" :class="{ 'scheduled-playoff-card': match.isPlayoff }">
               <div class="scheduled-match-header">
                 <!-- LEFT: GROUP / PLAYOFF STAGE -->
                 <span
@@ -6451,4 +6451,72 @@ try {
     min-width: 220px;
   }
 }
+
+/* Season 7 Playoff Scheduled Match Alignment */
+.scheduled-playoff-card .scheduled-match-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "stage status"
+    "date date";
+  align-items: center;
+  gap: 12px 8px;
+}
+
+.scheduled-playoff-card .match-group {
+  grid-area: stage;
+  min-width: 0;
+  text-align: left;
+}
+
+.scheduled-playoff-card .match-relative-day {
+  grid-area: status;
+  justify-self: end;
+  white-space: nowrap;
+  margin: 0;
+}
+
+.scheduled-playoff-card .match-exact-date {
+  grid-area: date;
+  text-align: center;
+  white-space: normal;
+}
+
+.scheduled-playoff-card .scheduled-match-teams {
+  margin: 24px 0;
+}
+
+/* Scheduled Matches - League + Playoff Header Alignment */
+.scheduled-match-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "stage status"
+    "date date";
+  align-items: center;
+  gap: 12px 8px;
+}
+
+.scheduled-match-header .match-group {
+  grid-area: stage;
+  justify-self: start;
+  min-width: 0;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.scheduled-match-header .match-relative-day {
+  grid-area: status;
+  justify-self: end;
+  white-space: nowrap;
+  margin: 0;
+}
+
+.scheduled-match-header .match-exact-date {
+  grid-area: date;
+  justify-self: center;
+  text-align: center;
+  white-space: normal;
+}
+
 </style>

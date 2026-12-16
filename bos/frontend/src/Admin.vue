@@ -1,4 +1,3 @@
-
 <template>
   <div class="admin-page">
     <div class="admin-background"></div>
@@ -392,7 +391,6 @@
   </p>
 </section>
 
-
 <!-- SEASON 7 PLAYOFF SCHEDULE CARD -->
 <section v-if="!registrationOpen && tournamentStarted && playoffBracket.unlocked" class="table-card playoff-schedule-card">
   <div class="playoff-schedule-head">
@@ -435,25 +433,34 @@
         </div>
 
         <div class="playoff-field">
-          <label for="playoffScheduleMatch">Match</label>
-          <select id="playoffScheduleMatch" v-model="playoffScheduleMatch" :disabled="Boolean(playoffScheduleEditingId)" required>
-            <option value="" disabled>Select Match</option>
-            <option
-              v-for="match in playoffScheduleMatches"
-              :key="match.match"
-              :value="match.match"
-            >
-              {{ match.match }} - {{ match.team1 }} vs {{ match.team2 }}
-            </option>
-          </select>
-          <p
-            v-if="!playoffScheduleMatches.length"
-            class="playoff-schedule-hint"
-          >
-            All matches in this stage are already scheduled. Use EDIT SCHEDULES
-            to change one.
-          </p>
-        </div>
+  <label for="playoffScheduleMatch">Match</label>
+
+  <select
+    id="playoffScheduleMatch"
+    v-model="playoffScheduleMatch"
+    :disabled="
+      Boolean(playoffScheduleEditingId) ||
+      playoffScheduleMatches.length === 0
+    "
+    required
+  >
+    <option value="" disabled>
+      {{
+        playoffScheduleMatches.length === 0
+          ? "All Matches Scheduled"
+          : "Select Match"
+      }}
+    </option>
+
+    <option
+      v-for="match in playoffScheduleMatches"
+      :key="match.match"
+      :value="match.match"
+    >
+      {{ match.match }} - {{ match.team1 }} vs {{ match.team2 }}
+    </option>
+  </select>
+</div>
 
         <div class="playoff-field">
           <label for="playoffScheduleDate">Match Date</label>
@@ -573,79 +580,6 @@
           </button>
         </div>
       </form>
-
-      <aside
-        class="playoff-schedule-preview"
-        :class="{ 'is-empty': !playoffScheduleSelectedMatch }"
-      >
-        <template v-if="playoffScheduleSelectedMatch">
-          <div class="playoff-preview-top">
-            <span class="playoff-preview-stage">
-              {{ playoffStageLabel(playoffScheduleStage) }}
-            </span>
-            <span class="playoff-preview-bo">
-              BEST OF {{ playoffScheduleBestOf }}
-            </span>
-          </div>
-
-          <div class="playoff-preview-matchup">
-            <div class="playoff-preview-team">
-              <img
-                v-if="playoffScheduleSelectedMatch.team1Logo"
-                :src="playoffScheduleSelectedMatch.team1Logo"
-                alt=""
-                class="playoff-preview-logo"
-              />
-              <span v-else class="playoff-preview-logo is-fallback">
-                {{ playoffTeamInitials(playoffScheduleSelectedMatch.team1) }}
-              </span>
-              <span class="playoff-preview-name">
-                {{ playoffScheduleSelectedMatch.team1 }}
-              </span>
-            </div>
-
-            <span class="playoff-preview-vs">VS</span>
-
-            <div class="playoff-preview-team">
-              <img
-                v-if="playoffScheduleSelectedMatch.team2Logo"
-                :src="playoffScheduleSelectedMatch.team2Logo"
-                alt=""
-                class="playoff-preview-logo"
-              />
-              <span v-else class="playoff-preview-logo is-fallback">
-                {{ playoffTeamInitials(playoffScheduleSelectedMatch.team2) }}
-              </span>
-              <span class="playoff-preview-name">
-                {{ playoffScheduleSelectedMatch.team2 }}
-              </span>
-            </div>
-          </div>
-
-          <div class="playoff-preview-status">
-            <span v-if="playoffScheduleExisting" class="is-scheduled">
-              ● Scheduled
-            </span>
-            <span v-else class="is-pending">● Not scheduled</span>
-            <span v-if="playoffScheduleExisting" class="playoff-preview-date">
-              {{ formatPlayoffSchedule(playoffScheduleExisting.matchDate) }}
-            </span>
-            <div class="playoff-preview-map">
-  <div
-    v-for="(map, index) in playoffScheduleMaps"
-    :key="index"
-  >
-    Game {{ index + 1 }}: {{ map || "Not selected" }}
-  </div>
-</div>
-          </div>
-        </template>
-
-        <template v-else>
-          <span class="playoff-preview-placeholder">⌁</span>
-          <p>Select a stage and match to preview the matchup.</p>
-        </template>
-      </aside>
     </div>
   </div>
 
@@ -675,55 +609,40 @@
         </button>
       </div>
 
-      <p v-if="playoffScheduleError" class="error-message">
-        {{ playoffScheduleError }}
-      </p>
+      <p v-if="playoffScheduleError" class="error-message"> {{ playoffScheduleError }} </p>
 
       <div v-if="playoffSchedules.length === 0" class="scheduled-match-empty">
         No playoff matches scheduled yet.
       </div>
 
       <div v-else class="scheduled-match-list">
-        <div
-          v-for="schedule in sortedPlayoffSchedules"
-          :key="schedule._id"
-          class="scheduled-match-item playoff-schedule-item"
-        >
+        <div v-for="schedule in sortedPlayoffSchedules" :key="schedule._id" class="scheduled-match-item playoff-schedule-item">
           <div class="playoff-schedule-item-top">
-            <span class="playoff-schedule-item-stage">
-              {{ playoffStageLabel(schedule.stage) }}
-            </span>
+            <span class="playoff-schedule-item-stage"> {{ playoffStageLabel(schedule.stage) }} </span>
             <span class="playoff-schedule-item-id">{{ schedule.match }}</span>
           </div>
 
           <h4>{{ playoffMatchLabel(schedule.stage, schedule.match) }}</h4>
-
-          <div class="playoff-schedule-item-meta">
-            <span>🗓 {{ formatPlayoffSchedule(schedule.matchDate) }}</span>
-            <span>👤 {{ schedule.assignedTo }}</span>
-            <span v-if="schedule.maps && schedule.maps.length">
-  🗺 {{ schedule.maps.join(" → ") }}
-</span>
-<span v-else-if="schedule.map">
-  🗺 {{ schedule.map }}
-</span>
+          <!-- Match Date + Time -->
+          <div class="playoff-schedule-datetime">
+            <span> 🗓 {{ formatPlayoffScheduleDate(schedule.matchDate) }} </span>
+            <span> 🕒 {{ formatPlayoffScheduleTime(schedule.matchDate) }} </span>
           </div>
-
-          <div class="scheduled-match-actions">
-            <button
-              type="button"
-              class="edit-match-btn"
-              @click="editPlayoffSchedule(schedule)"
-            >
-              EDIT
-            </button>
-            <button
-              type="button"
-              class="delete-match-btn"
-              @click="deletePlayoffSchedule(schedule)"
-            >
-              DELETE
-            </button>
+          
+          <!-- Maps: Two Column Layout -->
+          <div v-if="(schedule.maps && schedule.maps.length) || schedule.map" class="playoff-schedule-maps">
+            <div v-for="(map, index) in (schedule.maps && schedule.maps.length ? schedule.maps : [schedule.map])" :key="index" class="playoff-schedule-map-item">
+              <span>GAME {{ index + 1 }}</span>
+              <strong>{{ map }}</strong>
+            </div>
+          </div>
+          
+          <!-- Assigned To + Edit Button -->
+          <div class="playoff-schedule-item-footer">
+            <span class="playoff-schedule-assigned"> 👤 {{ schedule.assignedTo }} </span>
+            <div class="scheduled-match-actions">
+              <button type="button" class="edit-match-btn" @click="editPlayoffSchedule(schedule)"> EDIT SCHEDULE </button>
+            </div>
           </div>
         </div>
       </div>
@@ -2333,7 +2252,6 @@ if (
         data.message || "Could not save match settings."
       );
     }
-
     
 this.groupAMatches = data.groupAMatches ?? null;
 this.groupBMatches = data.groupBMatches ?? null;
@@ -2503,7 +2421,6 @@ async saveRegistrationEdits() {
   }
 },
 
-
 resetMatchSelection() {
   this.winnerId = "";
   this.loserId = "";
@@ -2511,7 +2428,6 @@ resetMatchSelection() {
   this.matchError = "";
   this.matchMessage = "";
 },
-
 
 async loadAdminPlayoffs() {
   this.playoffLoading = true;
@@ -2592,15 +2508,23 @@ playoffMatchLabel(stage, match) {
   return item ? `${item.team1} vs ${item.team2}` : match;
 },
 
-formatPlayoffSchedule(value) {
+formatPlayoffScheduleDate(value) {
   if (!value) return "";
 
-  return new Date(value).toLocaleString("en-GB", {
+  return new Date(value).toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
-    year: "numeric",
+    year: "numeric"
+  });
+},
+
+formatPlayoffScheduleTime(value) {
+  if (!value) return "";
+
+  return new Date(value).toLocaleTimeString("en-GB", {
     hour: "2-digit",
-    minute: "2-digit"
+    minute: "2-digit",
+    hour12: true
   });
 },
 
@@ -3489,7 +3413,6 @@ async deleteRegistration(registration) {
   gap: 14px;
 }
 
-
 .schedule-date-time-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 1fr) auto;
@@ -3510,7 +3433,6 @@ async deleteRegistration(registration) {
   width: fit-content;
   align-self: end;
 }
-
 
 .schedule-date-time-row .schedule-date-field input {
   width: 220px;
@@ -4297,9 +4219,7 @@ tbody tr:hover {
   cursor: wait;
 }
 
-
 /* ===== Enhanced mobile responsiveness ===== */
-
 .admin-page {
   width: 100%;
   min-width: 0;
@@ -4553,7 +4473,6 @@ tbody tr:hover {
   }
 }
 
-
 .mode-row {
   display: flex;
   align-items: center;
@@ -4562,7 +4481,6 @@ tbody tr:hover {
   padding: 18px 0;
   border-bottom: 1px solid rgba(226, 181, 78, 0.15);
 }
-
 
 .mode-options {
   display: grid;
@@ -4632,7 +4550,6 @@ tbody tr:hover {
   margin: 20px auto;
   box-sizing: border-box;
 }
-
 
 .match-form label {
   margin-top: 8px;
@@ -4803,7 +4720,6 @@ select option {
 }
 
 /* ===== Registered Teams: Fit Within Page ===== */
-
 .table-scroll {
   width: 100%;
   max-width: 100%;
@@ -4924,7 +4840,6 @@ select option {
   }
 }
 
-
 .match-panels {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4957,7 +4872,6 @@ select option {
   }
 }
 
-
 .tournament-settings {
   margin-bottom: 18px;
 }
@@ -4965,7 +4879,6 @@ select option {
 .match-settings-card {
   margin-top: 24px;
 }
-
 
 .match-settings-card {
   margin-top: 24px;
@@ -5101,7 +5014,6 @@ select option {
   background: #f0ca6a;
   color: #111;
 }
-
 
 /* Scheduled matches: full-screen modal backdrop */
 .scheduled-matches-overlay {

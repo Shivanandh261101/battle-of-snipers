@@ -266,6 +266,8 @@ try {
 
         if (!isPlayerTeam || !match.schedule) return;
 
+        const decisiveGame = match.games?.[match.games.length - 1];
+        const winnerIsTeam1 = match.winnerId?.toString() === match.team1Id?.toString();
         playoffMatches.push({
           _id: `playoff-${stage}-${match.match}`,
           isPlayoff: true,
@@ -282,14 +284,13 @@ try {
           matchDate: match.schedule.matchDate,
           assignedTo: match.schedule.assignedTo,
           maps: match.schedule.maps || (match.schedule.map ? [match.schedule.map] : []),
-          result: match.winnerId
-            ? {
-                type: "playoff",
-                team1Score: match.score1,
-                team2Score: match.score2,
-                winnerId: match.winnerId
-              }
-            : null
+          result: match.winnerId ? {
+            type: "playoff",
+            team1Score: winnerIsTeam1 ? (decisiveGame?.winnerRounds ?? 8) : (decisiveGame?.loserRounds ?? 0),      
+            team2Score: winnerIsTeam1 ? (decisiveGame?.loserRounds ?? 0) : (decisiveGame?.winnerRounds ?? 8),
+            winnerId: match.winnerId
+          }
+          : null
         });
       });
     });
